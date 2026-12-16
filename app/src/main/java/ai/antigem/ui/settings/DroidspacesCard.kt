@@ -93,10 +93,23 @@ fun DroidspacesCard(cardBg: Color, cardBorder: BorderStroke, onOpenTerminal: () 
                                 " · " + container.network.ifBlank { "?" })
                         }
                         if (!container.running) {
-                            OutlinedButton(enabled = !busy, onClick = { start = container }) {
-                                Text(L.settings.droidspacesCard.startHost)
+                            Column {
+                                OutlinedButton(enabled = !busy, onClick = {
+                                    busy = true
+                                    message = null
+                                    scope.launch {
+                                        try {
+                                            val r = DroidspacesManager.startConfigured(context, container.name)
+                                            message = if (r.ok) null else r.message()
+                                            DroidspacesManager.refresh(context)
+                                        } finally { busy = false }
+                                    }
+                                }) { Text(L.common.start) }
+                                TextButton(enabled = !busy, onClick = { start = container }) {
+                                    Text(L.settings.droidspacesCard.startHost)
+                                }
                             }
-                        } else if (container.network.equals("host", ignoreCase = true)) {
+                        } else {
                             OutlinedButton(enabled = !busy, onClick = { showContainerDialog(container, false) }) {
                                 Text(L.settings.droidspacesCard.connect)
                             }
@@ -163,7 +176,7 @@ fun DroidspacesCard(cardBg: Color, cardBorder: BorderStroke, onOpenTerminal: () 
                     connect = null; busy = true; message = null
                     scope.launch {
                         try {
-                            val checked = DroidspacesManager.checkUser(context, container.name, user, requireHost = !terminalOnly)
+                            val checked = DroidspacesManager.checkUser(context, container.name, user)
                             if (!checked.ok) { message = checked.message(); return@launch }
                             if (terminalOnly) {
                                 val line = ChrootManager.ctlLine(context, listOf("exec", "--root", "droidspaces:" + container.name,

@@ -6,6 +6,7 @@ import ai.antigem.data.agent.queue.QueueDelivery
 import ai.antigem.data.agent.AgentChatBackend
 import ai.antigem.data.agent.ChatSessionStore
 import ai.antigem.data.agent.claude.isBridgeUnreachable
+import ai.antigem.data.local.chroot.DroidspacesProxy
 import ai.antigem.data.agent.opencode.a
 import ai.antigem.data.agent.opencode.bool
 import ai.antigem.data.agent.opencode.dbl
@@ -172,6 +173,7 @@ class CodexChatBackend(
     private val _rateLimits = MutableStateFlow<CodexRateLimits?>(null)
     val rateLimits: StateFlow<CodexRateLimits?> = _rateLimits.asStateFlow()
     private val _login = MutableStateFlow<CodexLogin?>(null)
+    @Volatile private var loginCallbackPort: Int? = null
     /** The sign-in in progress, if any. */
     val login: StateFlow<CodexLogin?> = _login.asStateFlow()
 
@@ -446,6 +448,7 @@ class CodexChatBackend(
                 if (!st.installed) {
                     _account.value = null
                     _rateLimits.value = null
+                    closeLoginCallback()
                     _login.value = null
                     _state.value = CodexState.NOT_INSTALLED
                     return
@@ -573,6 +576,17 @@ class CodexChatBackend(
                     val o = res.obj()
                     val id = o.str("loginId") ?: return@onSuccess
                     val url = o.str("verificationUrl") ?: o.str("authUrl") ?: return@onSuccess
+                    closeLoginCallback()
+                    if (!deviceCode && DroidspacesProxy.isTunneling()) {
+                        val port = CodexOAuthRedirect.loopbackPort(url)
+                        if (port == null || !DroidspacesProxy.openLoginCallback(application, port)) {
+                            // Device-code sign-in works even if the Android loopback port is occupied.
+                            client.rpc("account/login/cancel", buildJsonObject { put("loginId", id) })
+                            startLogin(deviceCode = true)
+                            return@onSuccess
+                        }
+                        loginCallbackPort = port
+                    }
                     _login.value = CodexLogin(id, url, o.str("userCode"))
                 }
                 .onFailure { _toasts.tryEmit("Could not start the sign-in: ${it.message}") }
@@ -581,8 +595,14 @@ class CodexChatBackend(
 
     fun cancelLogin() {
         val l = _login.value ?: return
+        closeLoginCallback()
         _login.value = null
         backendScope.launch { client.rpc("account/login/cancel", buildJsonObject { put("loginId", l.loginId) }) }
+    }
+
+    private fun closeLoginCallback() {
+        loginCallbackPort?.let { DroidspacesProxy.closeLoginCallback(it) }
+        loginCallbackPort = null
     }
 
     fun logout() {
@@ -1881,7 +1901,10 @@ class CodexChatBackend(
             "account/rateLimits/updated" -> limitsOf(p.o("rateLimits"))?.let { _rateLimits.value = it }
             "account/updated" -> backendScope.launch { refreshAccount() }
             "account/login/completed" -> {
-                if (_login.value?.loginId == p.str("loginId")) _login.value = null
+                if (_login.value?.loginId == p.str("loginId")) {
+                    closeLoginCallback()
+                    _login.value = null
+                }
                 if (p.str("success") == "true") {
                     _toasts.tryEmit("Signed in to Codex")
                     backendScope.launch { refreshAccount(); refreshModels(); refreshThreads() }

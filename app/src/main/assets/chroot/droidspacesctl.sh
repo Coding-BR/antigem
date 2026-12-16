@@ -9,17 +9,17 @@ valid_name() { case "$1" in ''|.|..|*[!A-Za-z0-9._-]*) return 1;; esac; [ "${#1}
 valid_user() { case "$1" in ''|*[!A-Za-z0-9_-]*|[-0-9]*) return 1;; esac; [ "${#1}" -le 32 ]; }
 valid_b64() { case "$1" in *[!A-Za-z0-9+/=]*) return 1;; esac; }
 op=${1:-}; shift || :
-root= user= cmd= cwd= term=xterm-256color bridge= target= share=0 asroot=0 interactive=0
+root= user= cmd= cwd= term=xterm-256color bridge= target= port= share=0 asroot=0 interactive=0
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --as-root) asroot=1; shift;;
     --share) share=1; shift;;
     --interactive) interactive=1; shift;;
-    --root|--user|--cmd|--cwd|--term|--bridge|--dns|--tz|--path)
+    --root|--user|--cmd|--cwd|--term|--bridge|--dns|--tz|--path|--port)
       key=$1; [ "$#" -ge 2 ] || die "missing value for $key"; val=$2; shift 2
       case "$key" in
         --root) root=$val;; --user) user=$val;; --cmd) cmd=$val;;
-        --cwd) cwd=$val;; --term) term=$val;; --bridge) bridge=$val;; --path) target=$val;;
+        --cwd) cwd=$val;; --term) term=$val;; --bridge) bridge=$val;; --path) target=$val;; --port) port=$val;;
       esac;;
     *) die "unknown argument: $1";;
   esac
@@ -82,10 +82,27 @@ case "$op" in
     ';;
   droidspaces-check-terminal-user) user_run id -u;;
   droidspaces-check-user)
-    data=$(info) || die "Container is not running"
-    printf '%s' "$data" | grep -Eiq '"networking_mode"[[:space:]]*:[[:space:]]*"host"' || die "Host networking is required"
+    info >/dev/null || die "Container is not running"
     user_run id -u;;
   droidspaces-info) info;;
+  droidspaces-start) ds start;;
+  droidspaces-connect)
+    case "$port" in ''|*[!0-9]*) die "Invalid port";; esac
+    [ "$port" -ge 1024 ] && [ "$port" -le 65535 ] || die "Invalid port"
+    [ -n "$user" ] || die "Container user is required"
+    exec "$DS" --name="$name" --user="$user" --stdin run -- /bin/bash -c '
+      exec 3<>"/dev/tcp/127.0.0.1/$1" || exit 1
+      cat <&3 & reader=$!
+      cat <&0 >&3 & writer=$!
+      trap "kill $reader $writer 2>/dev/null || :" EXIT
+      trap "exit 1" HUP INT TERM
+      wait -n "$reader" "$writer" || :
+      # A client may close its write side after sending a request.
+      # Keep reading the response until the container closes the socket.
+      if kill -0 "$reader" 2>/dev/null; then
+        wait "$reader" || :
+      fi
+    ' sh "$port";;
   droidspaces-start-host)
     info >/dev/null 2>&1 && die "Container is already running; stop it in Droidspaces first"
     if [ "$share" = 1 ]; then
@@ -108,9 +125,7 @@ case "$op" in
       ds --net=host start
     fi;;
   start)
-    data=$(info) || die "Container is stopped. Start it in Droidspaces."
-    printf '%s' "$data" | grep -Eiq '"networking_mode"[[:space:]]*:[[:space:]]*"host"' ||
-      die "This container needs host networking for AntiGem. Stop it in Droidspaces and start with --net=host."
+    info >/dev/null || die "Container is stopped. Start it in Droidspaces."
     if [ -n "$bridge" ]; then
       [ -f "$bridge" ] || die "Linux bridge file not found"
       sum=$(sha256sum "$bridge") || die "Cannot hash bridge"

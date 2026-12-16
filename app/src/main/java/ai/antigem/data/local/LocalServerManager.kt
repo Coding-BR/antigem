@@ -325,6 +325,7 @@ object LocalServerManager {
         }
         exitObserverJob?.cancel()
         exitObserverJob = null
+        ai.antigem.data.local.chroot.DroidspacesProxy.stop()
         activeJob?.cancel()
         activeJob = null
 
@@ -510,6 +511,11 @@ object LocalServerManager {
         managerScope.launch { runCatching { ai.antigem.data.adb.DeviceAccess.ensureChrootCommands(context) } }
         // the chroot's own ports (an install from before they existed still had the Termux defaults; set ones stay)
         AuthPreferences(context).applyLocalRuntimeUrls(chroot = true)
+        val proxyError = ai.antigem.data.local.chroot.DroidspacesProxy.configure(context)
+        if (proxyError != null) {
+            _status.value = LocalServerStatus.Error(proxyError)
+            return
+        }
         val healthUrl = AuthPreferences.currentBridgeHttpUrl.trimEnd('/') + "/api/health"
         val command = resolveServerCommand(context)
         if (command == null) {
@@ -574,6 +580,7 @@ object LocalServerManager {
      */
     fun onChrootStopped() {
         if (!chrootBridgeMode) return
+        ai.antigem.data.local.chroot.DroidspacesProxy.stop()
         exitObserverJob?.cancel()
         exitObserverJob = null
         AgyBridgeService.instance.notifyLocalStopped()
@@ -587,6 +594,7 @@ object LocalServerManager {
         requestBridgeShutdown()
         withTimeoutOrNull(5_000L) { while (bridgeStillUp(healthUrl)) delay(250) }
         chrootContext?.let { ChrootManager.stopBridge(it) }
+        ai.antigem.data.local.chroot.DroidspacesProxy.stop()
         AgyBridgeService.instance.notifyLocalStopped()
         // the log session stays, so its last lines remain readable
         _status.value = LocalServerStatus.Stopped(exitCode = 0)

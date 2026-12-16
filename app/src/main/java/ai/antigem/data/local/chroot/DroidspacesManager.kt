@@ -104,15 +104,25 @@ object DroidspacesManager {
         return ChrootManager.runCtl(context, args, timeoutMs = 120_000L)
     }
 
+    suspend fun startConfigured(context: Context, name: String): ChrootManager.SuResult {
+        require(validName(name))
+        return ChrootManager.runCtl(context, listOf("droidspaces-start", "--root", PREFIX + name), timeoutMs = 120_000L)
+    }
+
+    suspend fun networkMode(context: Context, install: ChrootInstall): String? {
+        val r = ChrootManager.runCtl(context, listOf("droidspaces-info", "--root", install.path, "--user", install.user), timeoutMs = 30_000L)
+        if (!r.ok) return null
+        return runCatching { JSONObject(r.out.joinToString("\n")).getString("networking_mode") }.getOrNull()
+    }
+
     suspend fun defaultUser(context: Context, name: String): String {
         require(validName(name))
         val r = ChrootManager.runCtl(context, listOf("droidspaces-default-user", "--root", PREFIX + name), timeoutMs = 30_000L)
         return r.out.lastOrNull()?.takeIf { r.ok && validUser(it) } ?: "root"
     }
 
-    suspend fun checkUser(context: Context, name: String, user: String, requireHost: Boolean = true): ChrootManager.SuResult {
+    suspend fun checkUser(context: Context, name: String, user: String): ChrootManager.SuResult {
         require(validName(name) && validUser(user))
-        val op = if (requireHost) "droidspaces-check-user" else "droidspaces-check-terminal-user"
-        return ChrootManager.runCtl(context, listOf(op, "--root", PREFIX + name, "--user", user), timeoutMs = 30_000L)
+        return ChrootManager.runCtl(context, listOf("droidspaces-check-user", "--root", PREFIX + name, "--user", user), timeoutMs = 30_000L)
     }
 }

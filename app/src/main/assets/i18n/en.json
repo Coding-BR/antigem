@@ -11724,7 +11724,7 @@
     "settings.droidspacesCard.connect": "Connect",
     "settings.droidspacesCard.refresh": "Refresh containers",
     "settings.droidspacesCard.linuxUser": "Linux user",
-    "settings.droidspacesCard.hostRequired": "Stop this container in Droidspaces before starting it with host networking.",
+    "settings.droidspacesCard.hostRequired": "The bridge connects through a local tunnel on this network.",
     "settings.droidspacesCard.hostWarning": "Droidspaces will start this container and save host networking. It will share the Android network namespace.",
     "settings.droidspacesCard.connectWarning": "Switch the AntiGem runtime to this container. The current AntiGem bridge will be stopped.",
     "settings.droidspacesCard.rootWarning": "The root user can have access to the Android host. Choose a regular Linux user if available.",
