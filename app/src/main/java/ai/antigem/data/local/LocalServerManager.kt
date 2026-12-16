@@ -242,7 +242,9 @@ object LocalServerManager {
         // each agent's own installer puts it in the chroot's home
         val isChroot = ChrootManager.isActive(context)
         val bridgeCmd = if (isChroot) {
-            authPrefs.getChrootBridgeBinSync().trim().ifBlank { ChrootManager.BRIDGE_IN_CHROOT }
+            if (ai.antigem.data.local.chroot.DroidspacesManager.isExternal(ChrootManager.activeInstall(context)?.path.orEmpty()))
+                "/opt/antigem/droidspaces/agy_ide_bridge"
+            else authPrefs.getChrootBridgeBinSync().trim().ifBlank { ChrootManager.BRIDGE_IN_CHROOT }
         } else {
             authPrefs.getAgyBridgeBinaryPathSync().trim().ifBlank { AuthPreferences.DEFAULT_BRIDGE_BINARY_PATH }
         }

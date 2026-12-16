@@ -11713,7 +11713,22 @@
     "teams.teamChat.mention": "Mention",
     "teams.teamChat.taskShortcut": "Task",
     "teams.teamChat.messagePlaceholder": "Message {title}…",
-    "teams.teamChat.copied": "Copied"
+    "teams.teamChat.copied": "Copied",
+    "settings.droidspacesCard.title": "Droidspaces containers",
+    "settings.droidspacesCard.description": "Discover existing containers and run the AntiGem bridge in a selected container.",
+    "settings.droidspacesCard.noContainers": "No registered containers found.",
+    "settings.droidspacesCard.selected": "Selected",
+    "settings.droidspacesCard.running": "Running",
+    "settings.droidspacesCard.stopped": "Stopped",
+    "settings.droidspacesCard.startHost": "Start with host network",
+    "settings.droidspacesCard.connect": "Connect",
+    "settings.droidspacesCard.refresh": "Refresh containers",
+    "settings.droidspacesCard.linuxUser": "Linux user",
+    "settings.droidspacesCard.hostRequired": "Stop this container in Droidspaces before starting it with host networking.",
+    "settings.droidspacesCard.hostWarning": "Droidspaces will start this container and save host networking. It will share the Android network namespace.",
+    "settings.droidspacesCard.connectWarning": "Switch the AntiGem runtime to this container. The current AntiGem bridge will be stopped.",
+    "settings.droidspacesCard.rootWarning": "The root user can have access to the Android host. Choose a regular Linux user if available.",
+    "settings.droidspacesCard.shareFolders": "Share the AntiGem X11 socket directory with this container (saved in Droidspaces)."
   },
   "notes": {
     "settings.language.aiOff": "Segmented button: the agent picks its reply language",

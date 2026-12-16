@@ -1529,14 +1529,15 @@ object LocalTerminalManager {
         workingDir: String? = null,
         forceShell: String? = null,
         initialCommand: String? = null,
-        sessionTitle: String? = null
+        sessionTitle: String? = null,
+        rawShellArgs: Array<String>? = null
     ) {
         val authPrefs = AuthPreferences(context)
         managerScope.launch {
             val defaultUseSsh = false
             // a PC in use (Connect to PC) without shell access: this phone's own terminal
-            val useSsh = AuthPreferences.remoteShell ||
-                (AuthPreferences.pcOverride == null && (authPrefs.useSshTerminal.firstOrNull() ?: defaultUseSsh))
+            val useSsh = rawShellArgs == null && (AuthPreferences.remoteShell ||
+                (AuthPreferences.pcOverride == null && (authPrefs.useSshTerminal.firstOrNull() ?: defaultUseSsh)))
             val host = authPrefs.termuxSshHost.firstOrNull() ?: "127.0.0.1"
             val port = authPrefs.termuxSshPort.firstOrNull() ?: 8022
             val user = authPrefs.termuxSshUser.firstOrNull() ?: "root"
@@ -1557,6 +1558,7 @@ object LocalTerminalManager {
                     initialWorkingDir = workingDir,
                     forceShell = forceShell,
                     initialCommand = initialCommand,
+                    rawShellArgs = rawShellArgs,
                     initialCols = lastKnownCols,
                     initialRows = lastKnownRows,
                     initialWidthPx = lastKnownWidthPx,

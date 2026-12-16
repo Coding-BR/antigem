@@ -103,6 +103,7 @@ fun ChrootRuntimeCard(
     val context = LocalContext.current
     val installs by ChrootManager.installs.collectAsState()
     val activePath by ChrootManager.activePath.collectAsState()
+    val externalSelected = activePath?.let { ai.antigem.data.local.chroot.DroidspacesManager.isExternal(it) } == true
     val found by ChrootManager.found.collectAsState()
     var showSetup by remember { mutableStateOf(false) }
     // the state of each install (running, mounted, stopped): one quick root call
@@ -123,7 +124,7 @@ fun ChrootRuntimeCard(
             Icons.Outlined.Storage, AppColors.success, cardBg, cardBorder) {
             installs.forEach { inst ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (installs.size > 1) {
+                    if (installs.size > 1 || externalSelected) {
                         androidx.compose.material3.RadioButton(
                             selected = inst.path == activePath,
                             onClick = { ChrootManager.setSelected(context, inst.path) },

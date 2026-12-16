@@ -856,6 +856,7 @@ fun SettingsDialog(
                         cardBorder = cardBorder,
                         onSaveServerUrls = onSaveServerUrls,
                         onInstallTermux = onInstallLocalTools,
+                        onOpenTerminal = { onOpenLocalTerminal(); onDismiss() },
                         onManageChroot = { path ->
                             leave {
                                 chrootManagePath = path

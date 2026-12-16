@@ -87,7 +87,7 @@ object ChrootManager {
             var list = ChrootInstall.listFromJson(p.getString(KEY_INSTALLS, null))
             var active = p.getString(KEY_ACTIVE, null)
             // the first chroot version: rootfs at /data/local/ubuntu, chosen with environment_type, nothing saved here
-            if (list.isEmpty() && AuthPreferences(appContext).isChrootModeSync()) {
+            if (list.isEmpty() && DroidspacesManager.selected(appContext) == null && AuthPreferences(appContext).isChrootModeSync()) {
                 list = listOf(
                     ChrootInstall(
                         path = LEGACY_DIR, name = "ubuntu", os = "Ubuntu", arch = defaultArch(),
@@ -99,7 +99,8 @@ object ChrootManager {
                 p.edit().putString(KEY_INSTALLS, ChrootInstall.listToJson(list)).putString(KEY_ACTIVE, active).apply()
             }
             _installs.value = list
-            _activePath.value = active?.takeIf { a -> list.any { it.path == a } }
+            _activePath.value = DroidspacesManager.selected(appContext)?.path
+                ?: active?.takeIf { a -> list.any { it.path == a } }
             initialized = true
         }
         // a chroot left running by the last app process (or entered by a terminal only) follows the network too
@@ -119,6 +120,7 @@ object ChrootManager {
 
     fun activeInstall(context: Context): ChrootInstall? {
         init(context)
+        DroidspacesManager.selected(context)?.let { return it }
         val path = _activePath.value ?: return null
         return _installs.value.firstOrNull { it.path == path }
     }
@@ -136,9 +138,18 @@ object ChrootManager {
     /** Makes [install] the runtime of this phone (Termux stays installed; switching back is one tap). */
     suspend fun activate(context: Context, install: ChrootInstall) {
         init(context)
-        if (_installs.value.none { it.path == install.path }) saveInstalls(context, _installs.value + install)
-        _activePath.value = install.path
-        prefs(context).edit().putString(KEY_ACTIVE, install.path).apply()
+        if (DroidspacesManager.isExternal(install.path)) {
+            DroidspacesManager.selected(context)?.takeIf { it.path != install.path || it.user != install.user }
+                ?.let { stopBridge(context, it) }
+            DroidspacesManager.save(context, install)
+            _activePath.value = install.path
+        } else {
+            DroidspacesManager.selected(context)?.let { stopBridge(context, it) }
+            DroidspacesManager.clear(context)
+            if (_installs.value.none { it.path == install.path }) saveInstalls(context, _installs.value + install)
+            _activePath.value = install.path
+            prefs(context).edit().putString(KEY_ACTIVE, install.path).apply()
+        }
         ai.antigem.data.files.AntiGemDocumentsProvider.notifyRootsChanged(context)
         val auth = AuthPreferences(context)
         auth.setEnvironmentType(ENV_CHROOT)
@@ -171,6 +182,15 @@ object ChrootManager {
     fun setSelected(context: Context, path: String) {
         init(context)
         if (_installs.value.any { it.path == path }) {
+            val external = DroidspacesManager.selected(context)
+            if (external != null) {
+                scope.launch {
+                    stopBridge(context, external)
+                    DroidspacesManager.clear(context)
+                    setSelected(context, path)
+                }
+                return
+            }
             _activePath.value = path
             prefs(context).edit().putString(KEY_ACTIVE, path).apply()
             ai.antigem.data.files.AntiGemDocumentsProvider.notifyRootsChanged(context)
@@ -282,6 +302,14 @@ object ChrootManager {
     /** The shell line su runs. Every argument is a checked path / name / number or base64: nothing to quote. */
     fun ctlLine(context: Context, args: List<String>): String {
         args.forEach { a -> require(a.none { it == '\'' || it == '"' || it == '\\' || it == '$' || it == '`' || it.isWhitespace() || it == ';' || it == '&' || it == '|' }) { "unsafe argument: $a" } }
+        val rootIndex = args.indexOf("--root")
+        val root = args.getOrNull(rootIndex + 1).takeIf { rootIndex >= 0 }
+        if (args.firstOrNull() == "droidspaces-discover" || (root != null && DroidspacesManager.isExternal(root))) {
+            val extra = if (root != null && "--user" !in args) {
+                DroidspacesManager.selected(context)?.let { listOf("--user", it.user) }.orEmpty()
+            } else emptyList()
+            return "sh ${DroidspacesManager.ctlFile(context).absolutePath} ${(args + extra).joinToString(" ")}"
+        }
         return "sh ${ctlFile(context).absolutePath} ${args.joinToString(" ")}"
     }
 
@@ -512,6 +540,7 @@ object ChrootManager {
     suspend fun refreshDns(context: Context) {
         if (!isActive(context)) return
         val install = activeInstall(context) ?: return
+        if (DroidspacesManager.isExternal(install.path)) return // DNS belongs to Droidspaces.
         val dns = dnsArg(context)
         val key = "${install.path}|$dns"
         if (key == dnsWritten) return
@@ -746,12 +775,15 @@ object ChrootManager {
     /** Starts the bridge in the chroot as its user, detached (it outlives the app when the exit setting keeps it). */
     suspend fun startBridge(context: Context, command: String, install: ChrootInstall? = activeInstall(context)): SuResult {
         install ?: return SuResult(-1, emptyList(), L.local.chrootManager.noUbuntuChrootIsInstalled)
-        return runCtl(context, listOf("bridge-start", "--root", install.path, "--user", install.user, "--cmd", b64(command)), timeoutMs = 60_000L)
+        return runCtl(context, listOf("bridge-start", "--root", install.path, "--user", install.user,
+            "--cmd", b64(command)), timeoutMs = 60_000L)
     }
 
     suspend fun stopBridge(context: Context, install: ChrootInstall? = activeInstall(context)): SuResult {
         install ?: return SuResult(-1, emptyList(), L.local.chrootManager.noChroot)
-        return runCtl(context, listOf("bridge-stop", "--root", install.path), timeoutMs = 30_000L)
+        val args = listOf("bridge-stop", "--root", install.path) +
+            if (DroidspacesManager.isExternal(install.path)) listOf("--user", install.user) else emptyList()
+        return runCtl(context, args, timeoutMs = 30_000L)
     }
 
     // ------------------------------------------------------------------ terminals
@@ -763,6 +795,7 @@ object ChrootManager {
     fun terminalArgs(context: Context, cwd: String?, command: String?, execShellAfterCommand: Boolean, term: String = "xterm-256color"): Array<String> {
         val install = activeInstall(context) ?: error("No Ubuntu chroot is installed")
         val args = mutableListOf("exec", "--root", install.path, "--user", install.user, "--term", term)
+        if (DroidspacesManager.isExternal(install.path)) args += "--interactive"
         if (!cwd.isNullOrBlank()) args += listOf("--cwd", b64(cwd))
         if (!command.isNullOrBlank()) {
             val full = if (execShellAfterCommand) "$command\nexec \"\${SHELL:-/bin/bash}\" -l" else command

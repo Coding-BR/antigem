@@ -185,6 +185,7 @@ internal fun ServersSubScreen(
     onInstallTermux: () -> Unit = {},
     /** Opens the page of the Ubuntu chroot at this path. */
     onManageChroot: (String) -> Unit = {},
+    onOpenTerminal: () -> Unit = {},
     /** Whether the page has edits not saved yet: Settings asks before they are lost (Back, the back arrow, Done). */
     onUnsavedChanged: (Boolean) -> Unit = {}
 ) {
@@ -670,6 +671,15 @@ internal fun ServersSubScreen(
 
         // ----- the chosen runtime of this phone -----
         if (!remote) {
+            if (BuildConfig.HAS_CHROOT) {
+                DroidspacesCard(cardBg, cardBorder, onOpenTerminal = onOpenTerminal) {
+                    phoneChroot = true
+                    hubText = AuthPreferences.currentHubUrl
+                    bridgeText = AuthPreferences.currentBridgeHttpUrl
+                    savedSnapshot = snapshot()
+                    showRestartDialog = true
+                }
+            }
             if (phoneChroot) {
                 ai.antigem.ui.settings.chroot.ChrootRuntimeCard(cardBg, cardBorder, onManage = onManageChroot, onInstalled = {
                     // installed and made the runtime: the saved addresses moved to the chroot's ports
