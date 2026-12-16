@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Dictation with the device's own speech recognizer. It needs no agent sign-in, so it also serves the wake phrase.
+ * Dictation with the device's own speech recognizer. It needs no agent sign-in.
  * The recognizer ends after each sentence; this restarts it until the session is stopped.
  */
 class AndroidSpeechTranscriber(

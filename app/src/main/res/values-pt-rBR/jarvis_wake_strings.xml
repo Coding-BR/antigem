@@ -1,0 +1,21 @@
+<resources>
+    <string name="jarvis_wake_no_recognizer">Nenhum serviço de reconhecimento de voz está disponível.</string>
+    <string name="jarvis_wake_mic_missing">A permissão do microfone está ausente.</string>
+    <string name="jarvis_wake_language_missing">O idioma %1$s não está disponível localmente. Instale o pacote de voz offline nas configurações do Android.</string>
+    <string name="jarvis_wake_error">Falha no reconhecimento de voz (%1$s).</string>
+    <string name="jarvis_wake_system_fallback">O reconhecimento local está indisponível. O serviço de voz do Android pode usar a rede para a ativação.</string>
+    <string name="jarvis_wake_local_unavailable">O reconhecimento de voz local não está disponível neste Android.</string>
+    <string name="jarvis_wake_test_title">Teste de reconhecimento de voz</string>
+    <string name="jarvis_wake_test_language">Idioma do reconhecimento: %1$s</string>
+    <string name="jarvis_wake_test_instructions">Inicie o teste e diga “%1$s”. O teste fica no aparelho e não envia mensagens ao chat.</string>
+    <string name="jarvis_wake_test_start">Testar reconhecimento de voz</string>
+    <string name="jarvis_wake_test_stop">Parar teste</string>
+    <string name="jarvis_wake_test_listening">Ouvindo por até 12 segundos.</string>
+    <string name="jarvis_wake_test_matched">Frase de ativação reconhecida.</string>
+    <string name="jarvis_wake_test_mismatch">A fala foi reconhecida, mas não corresponde à frase de ativação.</string>
+    <string name="jarvis_wake_test_timeout">Nenhuma fala foi reconhecida. Confira o microfone e o idioma e tente novamente.</string>
+    <string name="jarvis_wake_test_stopped">Teste interrompido.</string>
+    <string name="jarvis_wake_test_permission">É necessária permissão para o microfone. Confira as configurações do Android se ela foi negada.</string>
+    <string name="jarvis_wake_test_busy">Finalize a atividade de voz atual antes de iniciar o teste.</string>
+    <string name="jarvis_wake_test_heard">Reconhecido como: %1$s</string>
+</resources>

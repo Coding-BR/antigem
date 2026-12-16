@@ -2,6 +2,7 @@ package ai.antigem.data.jarvis
 
 import android.Manifest
 import android.app.Application
+import ai.antigem.R
 import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.media.ToneGenerator
@@ -216,14 +217,19 @@ object JarvisController {
     @Volatile private var listenAfterRequested = false
     @Volatile private var pendingAsk: CompletableDeferred<String>? = null
     private val askMutex = Mutex()
-    private val androidStt by lazy { AndroidSpeechTranscriber(app) { JarvisPreferences.sttLanguage.value } }
-    private val wakeStt by lazy { AndroidSpeechTranscriber(app) { JarvisPreferences.sttLanguage.value } }
+    private val androidStt by lazy { AndroidSpeechTranscriber(app) { JarvisLanguage.recognitionTag() } }
+    private val wakeStt by lazy { AndroidWakeRecognizer(app) { JarvisLanguage.recognitionTag() } }
     /** The chosen dictation failed: the device recognizer is used until the next start of the app. */
     @Volatile private var sttFallback = false
     @Volatile private var wakeRunning = false
     @Volatile private var wakeHit = false
     @Volatile private var wakeText = ""
     @Volatile private var wakeChangedAt = 0L
+    @Volatile private var wakeFinal = false
+    @Volatile private var wakeConfig = ""
+    @Volatile private var wakeRetryAt = 0L
+    @Volatile private var wakeFailures = 0
+    private val wakeTestActive = java.util.concurrent.atomic.AtomicBoolean(false)
     /** Quiet mode: the reply counts as "speaking" until then (the card shows it, follow-ups still work). */
     @Volatile private var quietUntil = 0L
 
@@ -894,6 +900,7 @@ object JarvisController {
     }
 
     fun startListening(initial: String = "", origin: Origin = Origin.BUTTON): Boolean {
+        if (wakeTestActive.get()) return false
         if (!JarvisPreferences.enabled.value) return false
         if (!JarvisPreferences.voiceAssistant.value) {
             showNotice(L.jarvis.controller.jarvisIsSetToChatOnly, "settings")
@@ -2086,61 +2093,54 @@ object JarvisController {
 
     // ------------------------------------------------------------------ wake phrase
 
-    private val nameAliases = mapOf(
-        "jarvis" to listOf("jarvis", "jervis", "jarvas", "jarves", "jarvys", "javis", "jarviss", "jarvi")
-    )
     @Volatile private var wakeKey = ""
     @Volatile private var wakeRegexCache: Regex? = null
-
-    private fun normalize(s: String) = s.lowercase().replace(Regex("[^\\p{L}0-9' ]"), " ").replace(Regex("\\s+"), " ").trim()
-
-    private fun wakePhrases(): List<String> =
-        JarvisPreferences.wakePhrase.value.split(',', '|').map { normalize(it) }.filter { it.isNotBlank() }.ifEmpty { listOf("hey jarvis") }
-
-    /** The phrase with the usual mishearings of its name ("hey jervis"). */
-    private fun variants(phrase: String): List<String> {
-        val out = ArrayList<String>()
-        out += phrase
-        nameAliases.forEach { (name, aliases) -> if (phrase.contains(name)) aliases.forEach { out += phrase.replace(name, it) } }
-        return out.distinct()
-    }
-
-    private fun names(): List<String> = wakePhrases().map { it.substringAfterLast(' ') }.flatMap { variants(it) }.distinct()
 
     private fun wakeRegex(): Regex {
         val key = JarvisPreferences.wakePhrase.value + "|" + JarvisPreferences.wakeMatch.value
         wakeRegexCache?.let { if (key == wakeKey) return it }
-        val cands = (wakePhrases().flatMap { variants(it) } + if (JarvisPreferences.wakeMatch.value == "name") names() else emptyList()).distinct()
-        val alts = cands.sortedByDescending { it.length }.joinToString("|") { c -> c.split(' ').joinToString("[\\s,.!?]+") { Regex.escape(it) } }
-        val r = Regex("(?<![\\p{L}])(?:$alts)(?![\\p{L}])", RegexOption.IGNORE_CASE)
+        val pattern = JarvisWakePhrases.regex(JarvisPreferences.wakePhrase.value, JarvisPreferences.wakeMatch.value == "name")
         wakeKey = key
-        wakeRegexCache = r
-        return r
+        wakeRegexCache = pattern
+        return pattern
     }
 
-    private fun mentionsName(text: String): Boolean {
-        val t = normalize(text)
-        return names().any { Regex("(^| )" + Regex.escape(it) + "( |$)").containsMatchIn(t) }
+    private fun mentionsName(text: String) = JarvisWakePhrases.mentionsName(JarvisPreferences.wakePhrase.value, text)
+
+    /** Temporarily releases the wake microphone while the settings test is open. */
+    @Synchronized
+    fun beginWakeTest(): Boolean {
+        if (listening.value || isSpeaking() || !hasMic() || !wakeTestActive.compareAndSet(false, true)) return false
+        stopWake()
+        return true
+    }
+
+    @Synchronized
+    fun endWakeTest() {
+        wakeTestActive.set(false)
     }
 
     private fun pumpWake(speaking: Boolean) {
-        val want = JarvisPreferences.voiceAssistant.value && JarvisPreferences.handsFree.value && JarvisPreferences.hotword.value == "phrase" &&
-            !listening.value && !speaking && hasMic()
-        if (want && !wakeRunning) startWake()
-        else if (!want && wakeRunning) stopWake()
-        // a heard wake phrase fires once the sentence after it has ended
-        if (wakeHit && System.currentTimeMillis() - wakeChangedAt >= 1300) {
+        val want = !wakeTestActive.get() && JarvisPreferences.voiceAssistant.value && JarvisPreferences.handsFree.value && JarvisPreferences.hotword.value == "phrase" &&
+            !listening.value && !speaking && hasMic() && JarvisService.isRunning
+        val config = JarvisPreferences.wakePhrase.value + "|" + JarvisPreferences.wakeMatch.value + "|" + JarvisLanguage.recognitionTag()
+        if (!want) {
+            stopWake()
+            return
+        }
+        if (wakeRunning && wakeConfig != config) stopWake()
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (!wakeRunning && now >= wakeRetryAt) startWake(config)
+        // A final result can open dictation immediately. Stable partials keep short pauses responsive.
+        if (wakeHit && (wakeFinal || now - wakeChangedAt >= 650)) {
+            if (ai.antigem.BuildConfig.DEBUG) Log.d("JarvisWake", "phrase_detected")
             val text = wakeText
-            wakeHit = false
-            wakeText = ""
             stopWake()
             val m = wakeRegex().find(text)
             val rest = if (m != null) text.substring(m.range.last + 1).trim(' ', ',', '.', '!', '?') else ""
             scope.launch {
                 when {
-                    // auto send: what followed the wake phrase goes out as it is
                     rest.length > 2 && JarvisPreferences.autoSend.value -> { inConversation = true; expectingReply = false; cue(1); deliver(rest, Origin.WAKE) }
-                    // manual send: it opens the normal capture with those words in it, sent like anything else
                     rest.length > 2 -> startListening(initial = rest, origin = Origin.WAKE)
                     else -> startListening(origin = Origin.WAKE)
                 }
@@ -2148,30 +2148,58 @@ object JarvisController {
         }
     }
 
-    private fun startWake() {
+    @Synchronized
+    private fun startWake(config: String) {
+        if (wakeTestActive.get()) return
         wakeRunning = true
+        wakeConfig = config
         wakeHit = false
+        wakeFinal = false
         wakeText = ""
         val regex = wakeRegex()
-        val onText = { t: String ->
-            if (wakeHit || regex.containsMatchIn(t)) {
-                wakeHit = true
-                wakeText = t
-                wakeChangedAt = System.currentTimeMillis()
-            }
-        }
-        wakeStt.startTranscriptionSession(
-            scope = scope, cascadeId = "", preCursorText = "", postCursorText = "",
-            onPartialText = { onText(it) },
-            onFinalText = { onText(it) },
-            onError = { err -> showNotice(L.jarvis.controller.wakePhraseErr(err)); wakeRunning = false }
+        wakeStt.start(
+            onCandidates = { candidates, final ->
+                if (wakeRunning) {
+                    val match = JarvisWakePhrases.firstMatch(candidates, regex)
+                    if (ai.antigem.BuildConfig.DEBUG && (final || match != null)) {
+                        val hasName = candidates.any { mentionsName(it) }
+                        Log.d("JarvisWake", "candidates count=" + candidates.size + " match=" + (match != null) + " name=" + hasName + " final=" + final)
+                    }
+                    if (match != null) {
+                        if (match != wakeText) {
+                            wakeText = match
+                            wakeChangedAt = android.os.SystemClock.elapsedRealtime()
+                        }
+                        wakeFinal = final
+                        wakeHit = true
+                        wakeFailures = 0
+                    } else if (final) {
+                        wakeHit = false
+                        wakeFinal = false
+                        wakeText = ""
+                    }
+                }
+            },
+            onFailure = { err ->
+                wakeRunning = false
+                wakeHit = false
+                wakeFailures = (wakeFailures + 1).coerceAtMost(6)
+                wakeRetryAt = android.os.SystemClock.elapsedRealtime() + (1000L shl wakeFailures).coerceAtMost(30_000L)
+                showNotice(L.jarvis.controller.wakePhraseErr(err))
+            },
+            onFallback = { showNotice(app.getString(R.string.jarvis_wake_system_fallback)) }
         )
     }
 
+    @Synchronized
     private fun stopWake() {
-        if (!wakeRunning) return
+        if (wakeRunning) runCatching { wakeStt.stop() }
         wakeRunning = false
-        runCatching { wakeStt.cancelTranscriptionSession() }
+        wakeHit = false
+        wakeFinal = false
+        wakeText = ""
+        wakeRetryAt = 0L
+        wakeFailures = 0
     }
 
     // ------------------------------------------------------------------ permissions

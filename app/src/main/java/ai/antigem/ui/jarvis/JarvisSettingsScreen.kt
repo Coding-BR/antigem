@@ -405,6 +405,7 @@ fun JarvisSettingsSectionPage(page: JarvisSettingsPage, cardBg: Color, cardBorde
                         JChips(listOf("phrase" to L.jarvis.settings.wholePhrase, "name" to L.jarvis.settings.theNameAlone), match) { P.wakeMatch.set(it) }
                         JHint(L.jarvis.settings.heyJarvisOpenMyProjectStarts)
                     }
+                    JarvisWakeTestButton()
                     val hands by P.handsFree.state.collectAsState()
                     SearchableSetting(
                         SettingsSection.JARVIS_WAKE, L.jarvis.settings.handsFreeMode, hint = L.jarvis.settings.keepsJarvisMicrophoneServiceRunningSo,
@@ -580,6 +581,7 @@ fun JarvisSettingsSectionPage(page: JarvisSettingsPage, cardBg: Color, cardBorde
                     SearchableSetting(SettingsSection.JARVIS_LISTEN, L.jarvis.settings.languageEGEnHiEs, keywords = "speech recognition locale") {
                         JField(L.jarvis.settings.languageEGEnHiEs, lang) { P.sttLanguage.set(it) }
                     }
+                    JarvisWakeTestButton()
                 }
                 SearchableSetting(
                     SettingsSection.JARVIS_LISTEN, L.jarvis.settings.voiceShortcuts, hint = L.jarvis.settings.yourOwnPhrasesThatActAt,
