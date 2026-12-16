@@ -2099,7 +2099,8 @@ object JarvisController {
     private fun wakeRegex(): Regex {
         val key = JarvisPreferences.wakePhrase.value + "|" + JarvisPreferences.wakeMatch.value
         wakeRegexCache?.let { if (key == wakeKey) return it }
-        val pattern = JarvisWakePhrases.regex(JarvisPreferences.wakePhrase.value, JarvisPreferences.wakeMatch.value == "name")
+        val mode = JarvisPreferences.wakeMatch.value
+        val pattern = JarvisWakePhrases.regex(JarvisPreferences.wakePhrase.value, mode == "name", mode == "short")
         wakeKey = key
         wakeRegexCache = pattern
         return pattern
@@ -2173,6 +2174,9 @@ object JarvisController {
                         wakeFinal = final
                         wakeHit = true
                         wakeFailures = 0
+                    } else if (final && wakeHit) {
+                        // A matching partial can be revised by the final result before the poll runs.
+                        wakeFinal = true
                     } else if (final) {
                         wakeHit = false
                         wakeFinal = false

@@ -102,6 +102,12 @@ class AndroidWakeRecognizer(
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, language())
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    val mode = JarvisPreferences.wakeMatch.value
+                    val hints = JarvisWakePhrases.recognitionHints(JarvisPreferences.wakePhrase.value,
+                        includeName = mode == "short" || mode == "name")
+                    putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, ArrayList(hints))
+                }
                 putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, app.packageName)
                 if (!onDevice) putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
             }

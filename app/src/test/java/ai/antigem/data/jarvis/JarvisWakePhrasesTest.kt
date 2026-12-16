@@ -23,6 +23,21 @@ class JarvisWakePhrasesTest {
         assertTrue(JarvisWakePhrases.mentionsName("hey jarvis", "Jarvis, ajude"))
     }
 
+    @Test fun isolatedNameDoesNotWakeOnOtherSentences() {
+        val strict = JarvisWakePhrases.regex("hey jarvis", false)
+        val flexible = JarvisWakePhrases.regex("hey jarvis", false, allowIsolatedName = true)
+        assertFalse(strict.containsMatchIn("Jarvis!"))
+        assertTrue(strict.containsMatchIn("É Jarvis"))
+        assertFalse(strict.containsMatchIn("eu e Jarvis"))
+        assertTrue(flexible.containsMatchIn("Jarvis!"))
+        assertTrue(flexible.containsMatchIn("Ei Jarvis, abra o projeto"))
+        assertFalse(flexible.containsMatchIn("Eu conversei com Jarvis"))
+        assertFalse(flexible.containsMatchIn("Jarvison"))
+        assertTrue(JarvisWakePhrases.recognitionHints("hey jarvis").contains("ei jarvis"))
+        assertTrue(JarvisWakePhrases.recognitionHints("hey jarvis", includeName = true).contains("jarvis"))
+        assertFalse(JarvisWakePhrases.recognitionHints("hey jarvis").contains("jarvis"))
+    }
+
     @Test fun selectsMatchingAlternative() {
         val p = JarvisWakePhrases.regex("hey jarvis", false)
         assertEquals("Ei Jarvis", JarvisWakePhrases.firstMatch(listOf("Ei jardins", "Ei Jarvis"), p))

@@ -18,4 +18,6 @@
     <string name="jarvis_wake_test_permission">É necessária permissão para o microfone. Confira as configurações do Android se ela foi negada.</string>
     <string name="jarvis_wake_test_busy">Finalize a atividade de voz atual antes de iniciar o teste.</string>
     <string name="jarvis_wake_test_heard">Reconhecido como: %1$s</string>
+    <string name="jarvis_wake_short_mode">Frase ou nome isolado</string>
+    <string name="jarvis_wake_short_hint">Aceita a frase completa ou o nome falado sozinho. Faça uma breve pausa após o nome.</string>
 </resources>

@@ -402,7 +402,12 @@ fun JarvisSettingsSectionPage(page: JarvisSettingsPage, cardBg: Color, cardBorde
                         val phrase by P.wakePhrase.state.collectAsState()
                         JField("Wake phrase(s), comma separated", phrase) { P.wakePhrase.set(it.lowercase()) }
                         val match by P.wakeMatch.state.collectAsState()
-                        JChips(listOf("phrase" to L.jarvis.settings.wholePhrase, "name" to L.jarvis.settings.theNameAlone), match) { P.wakeMatch.set(it) }
+                        JChips(listOf(
+                            "phrase" to L.jarvis.settings.wholePhrase,
+                            "short" to context.getString(ai.antigem.R.string.jarvis_wake_short_mode),
+                            "name" to L.jarvis.settings.theNameAlone
+                        ), match) { P.wakeMatch.set(it) }
+                        if (match == "short") JHint(context.getString(ai.antigem.R.string.jarvis_wake_short_hint))
                         JHint(L.jarvis.settings.heyJarvisOpenMyProjectStarts)
                     }
                     JarvisWakeTestButton()

@@ -21,12 +21,34 @@ internal object JarvisWakePhrases {
 
     private fun names(raw: String) = phrases(raw).flatMap { variants(it.substringAfterLast(' ')) }.distinct()
 
-    fun regex(raw: String, matchName: Boolean): Regex {
+    /** Recognition hints are suggestions for Android speech services that support biasing. */
+    fun recognitionHints(raw: String, includeName: Boolean = false): List<String> {
+        val configured = phrases(raw)
+        val hints = configured.flatMap { phrase ->
+            if (phrase.startsWith("hey ")) {
+                val name = phrase.substringAfter(' ')
+                listOf(phrase, "ei " + name, "oi " + name, "olá " + name)
+            } else listOf(phrase)
+        } + if (includeName) configured.map { it.substringAfterLast(' ') } else emptyList()
+        return hints.distinct().take(12)
+    }
+
+    fun regex(raw: String, matchName: Boolean, allowIsolatedName: Boolean = false): Regex {
         val candidates = (phrases(raw).flatMap(::variants) + if (matchName) names(raw) else emptyList()).distinct()
         val alternatives = candidates.sortedByDescending { it.length }.joinToString("|") { phrase ->
             phrase.split(' ').joinToString("[\\s,.!?]+") { Regex.escape(it) }
         }
-        return Regex("(?<![\\p{L}0-9])(?:" + alternatives + ")(?![\\p{L}0-9])", RegexOption.IGNORE_CASE)
+        // Portuguese recognizers sometimes render the initial "ei" as a single vowel.
+        val portugueseStart = phrases(raw).filter { it.startsWith("hey ") }.flatMap { names(it) }
+            .distinct().joinToString("|") { Regex.escape(it) }
+        val phonetic = if (portugueseStart.isNotEmpty()) {
+            "|^\\s*(?:e|é|ê|aí)[\\s,.!?]+(?:" + portugueseStart + ")(?![\\p{L}0-9])"
+        } else ""
+        val isolated = if (allowIsolatedName) {
+            val nameVariants = names(raw).joinToString("|") { Regex.escape(it) }
+            "|^\\s*(?:" + nameVariants + ")[\\s,.!?]*$"
+        } else ""
+        return Regex("(?<![\\p{L}0-9])(?:" + alternatives + ")(?![\\p{L}0-9])" + phonetic + isolated, RegexOption.IGNORE_CASE)
     }
 
     fun mentionsName(raw: String, text: String): Boolean {

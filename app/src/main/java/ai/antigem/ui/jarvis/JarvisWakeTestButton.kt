@@ -42,6 +42,9 @@ internal fun JarvisWakeTestButton() {
     }
     val language by JarvisPreferences.sttLanguage.state.collectAsState()
     val phrase by JarvisPreferences.wakePhrase.state.collectAsState()
+    val example = phrase.substringBefore(',').trim().ifBlank { "hey jarvis" }
+    val spokenExample = if (JarvisLanguage.recognitionTag().startsWith("pt", ignoreCase = true) &&
+        example.equals("hey jarvis", ignoreCase = true)) "Ei Jarvis" else example
     var testing by remember { mutableStateOf(false) }
     var status by remember { mutableIntStateOf(0) }
     var heard by remember { mutableStateOf("") }
@@ -64,7 +67,8 @@ internal fun JarvisWakeTestButton() {
         }
         testing = true
         status = R.string.jarvis_wake_test_listening
-        val pattern = JarvisWakePhrases.regex(phrase, JarvisPreferences.wakeMatch.value == "name")
+        val mode = JarvisPreferences.wakeMatch.value
+        val pattern = JarvisWakePhrases.regex(phrase, mode == "name", mode == "short")
         recognizer.start(
             onCandidates = { candidates, final ->
                 if (testing) {
@@ -127,7 +131,7 @@ internal fun JarvisWakeTestButton() {
                     onClick = { JarvisPreferences.sttLanguage.set(tag) }, label = { Text(label) })
             }
         }
-        Text(stringResource(R.string.jarvis_wake_test_instructions, phrase.substringBefore(',').trim()),
+        Text(stringResource(R.string.jarvis_wake_test_instructions, spokenExample),
             style = MaterialTheme.typography.bodySmall)
         OutlinedButton(onClick = {
             if (testing) {
