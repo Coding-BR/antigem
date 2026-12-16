@@ -59,7 +59,7 @@ class AndroidLocalBridgeServer private constructor() {
         private const val MAX_HEADER_BYTES = 64 * 1024
         /** Uploads arrive as base64 in JSON: allow large bodies, but not unbounded ones. */
         private const val MAX_BODY_BYTES = 512L * 1024 * 1024
-        private const val MAX_JARVIS_BODY_BYTES = 16L * 1024 * 1024
+        private const val MAX_DROIDSPACES_BODY_BYTES = 16L * 1024 * 1024
         /** Differs from the old com.termux build's port so both apps can run together. */
         val DEFAULT_PORT = ai.antigem.BuildConfig.BROWSER_MCP_PORT
         val EXTENSION_HOST_PORT = DEFAULT_PORT + 100
@@ -130,7 +130,7 @@ class AndroidLocalBridgeServer private constructor() {
     }
 
     /**
-     * Expose only /jarvis on the selected Droidspaces NAT gateway. The container IP and the
+     * Expose only /jarvis and /android on the selected Droidspaces NAT gateway. The container IP and the
      * regular device key are both required. Other bridge endpoints remain loopback-only.
      */
     @Synchronized
@@ -162,7 +162,7 @@ class AndroidLocalBridgeServer private constructor() {
                         continue
                     }
                     clientThreadPool.execute {
-                        try { handleClient(socket, jarvisOnly = true) }
+                        try { handleClient(socket, droidspacesOnly = true) }
                         finally { droidspacesJarvisSlots.release() }
                     }
                 }
@@ -284,7 +284,7 @@ class AndroidLocalBridgeServer private constructor() {
         return body.toByteArray()
     }
 
-    private fun handleClient(socket: Socket, jarvisOnly: Boolean = false) {
+    private fun handleClient(socket: Socket, droidspacesOnly: Boolean = false) {
         var request: HttpRequest? = null
         var output: TrackingOutputStream? = null
         try {
@@ -292,7 +292,7 @@ class AndroidLocalBridgeServer private constructor() {
             val input = java.io.BufferedInputStream(socket.getInputStream(), 64 * 1024)
             val out = TrackingOutputStream(java.io.BufferedOutputStream(socket.getOutputStream(), 64 * 1024))
             output = out
-            val req = readRequest(input, if (jarvisOnly) MAX_JARVIS_BODY_BYTES else MAX_BODY_BYTES) ?: return
+            val req = readRequest(input, if (droidspacesOnly) MAX_DROIDSPACES_BODY_BYTES else MAX_BODY_BYTES) ?: return
             request = req
 
             val method = req.method
@@ -302,7 +302,7 @@ class AndroidLocalBridgeServer private constructor() {
             val headers = req.headers
             val body = req.body
 
-            if (jarvisOnly && path != "/jarvis") {
+            if (droidspacesOnly && !DroidspacesMcpAccess.allows(path)) {
                 sendResponse(out, 404, "application/json", "{}")
                 return
             }
