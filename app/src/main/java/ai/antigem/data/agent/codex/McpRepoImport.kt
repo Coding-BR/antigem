@@ -96,6 +96,11 @@ internal object McpRepoImport {
 
     private const val d = '$'
 
+    suspend fun nodeVersion(context: Context): String? = runCatching {
+        runInRuntime(context, "command -v node >/dev/null && command -v npm >/dev/null && node --version && npm --version", 30)
+            .trim().takeIf { it.isNotBlank() }
+    }.getOrNull()
+
     fun runtimePlan(kind: String): List<String> = when (kind) {
         "node" -> listOf("apt-get update", "apt-get install -y --no-install-recommends nodejs npm")
         "uv" -> listOf("apt-get update", "apt-get install -y --no-install-recommends python3-venv",

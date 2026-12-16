@@ -1,5 +1,7 @@
 package ai.antigem.ui.codex
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -143,6 +145,10 @@ fun CodexMcpPage(backend: CodexChatBackend, onOpenRea: () -> Unit = {}, onOpenRe
     var error by remember { mutableStateOf<String?>(null) }
     var draft by remember { mutableStateOf<McpDraft?>(null) }
     var showGithub by remember { mutableStateOf(false) }
+    var showNode by remember { mutableStateOf(false) }
+    var nodeBusy by remember { mutableStateOf(false) }
+    var nodeVersion by remember { mutableStateOf<String?>(null) }
+    var nodeError by remember { mutableStateOf<String?>(null) }
     var choosePlugin by remember { mutableStateOf(false) }
     var showReaDialog by remember { mutableStateOf(false) }
     var toggling by remember { mutableStateOf<String?>(null) } // server being turned off or on
@@ -152,7 +158,11 @@ fun CodexMcpPage(backend: CodexChatBackend, onOpenRea: () -> Unit = {}, onOpenRe
         backend.mcpList().onSuccess { servers = it; error = null }.onFailure { error = it.message }
         loading = false
     }
-    LaunchedEffect(Unit) { reload() }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(Unit) {
+        reload()
+        nodeVersion = McpRepoImport.nodeVersion(context)
+    }
 
     val deviceId = currentMcpDeviceId()
     val deviceHeaders = mapOf(McpDeviceId.HEADER to deviceId)
@@ -223,6 +233,9 @@ fun CodexMcpPage(backend: CodexChatBackend, onOpenRea: () -> Unit = {}, onOpenRe
                 }
                 if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = CodexAccent)
                 else IconButton(onClick = { scope.launch { reload() } }) { Icon(Icons.Outlined.Refresh, L.common.refresh) }
+            }
+            TextButton(onClick = { nodeError = null; showNode = true }) {
+                Text(if (nodeVersion == null) L.codex.mcp.installNodeRuntime else L.codex.mcp.nodeRuntime)
             }
             TextButton(onClick = { showGithub = true }) { Text(L.codex.mcp.importFromGithub) }
             Spacer(Modifier.height(10.dp))
@@ -346,6 +359,33 @@ fun CodexMcpPage(backend: CodexChatBackend, onOpenRea: () -> Unit = {}, onOpenRe
         }
     }
 
+    if (showNode) AlertDialog(
+        onDismissRequest = { if (!nodeBusy) showNode = false },
+        title = { Text(L.codex.mcp.nodeRuntime) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (nodeBusy) CircularProgressIndicator()
+                if (nodeVersion != null) Text(nodeVersion.orEmpty())
+                else Text(L.codex.mcp.nodeRuntimeWarning)
+                if (nodeVersion == null) Text(McpRepoImport.runtimePlan("node").joinToString("\n"), fontFamily = FontFamily.Monospace)
+                nodeError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            if (nodeVersion == null) Button(enabled = !nodeBusy, onClick = {
+                nodeBusy = true; nodeError = null
+                scope.launch {
+                    McpRepoImport.installRuntime(context, "node").onSuccess {
+                        nodeVersion = McpRepoImport.nodeVersion(context)
+                        if (nodeVersion == null) nodeError = L.codex.mcp.nodeRuntimeUnavailable
+                    }.onFailure { nodeError = it.message ?: L.common.failed }
+                    nodeBusy = false
+                }
+            }) { Text(L.codex.mcp.installNodeRuntime) }
+            else TextButton(onClick = { showNode = false }) { Text(L.common.done) }
+        },
+        dismissButton = { TextButton(onClick = { showNode = false }, enabled = !nodeBusy) { Text(L.common.cancel) } }
+    )
     if (showGithub) CodexGithubMcpDialog(onDismiss = { showGithub = false }) { server ->
         showGithub = false
         draft = McpDraft(
