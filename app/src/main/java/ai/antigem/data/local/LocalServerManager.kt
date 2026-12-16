@@ -298,7 +298,10 @@ object LocalServerManager {
 
         // --no-proxy-headers: on the phone every app reaches the bridge on loopback, so X-Forwarded-For can't be trusted
         // (it would let them get around the failure limit); an older bridge ignores the flag
-        return "$bridgeCmd -f --token $token -p $bridgePort --hub-port $hubPort --tz-offset $tzOffset --no-proxy-headers$binParam$claudeBinParam$openCodeBinParam$codexBinParam$agentFlags"
+        val jarvisRelay = if (isChroot) ai.antigem.data.local.chroot.DroidspacesJarvisBridge.gateway?.let {
+            " --android-jarvis-relay=" + it + ":" + ai.antigem.BuildConfig.BROWSER_MCP_PORT
+        }.orEmpty() else ""
+        return "$bridgeCmd -f --token $token -p $bridgePort --hub-port $hubPort --tz-offset $tzOffset --no-proxy-headers$binParam$claudeBinParam$openCodeBinParam$codexBinParam$agentFlags$jarvisRelay"
     }
 
     /**
@@ -516,6 +519,7 @@ object LocalServerManager {
             _status.value = LocalServerStatus.Error(proxyError)
             return
         }
+        ai.antigem.data.local.chroot.DroidspacesJarvisBridge.configure(context)
         val healthUrl = AuthPreferences.currentBridgeHttpUrl.trimEnd('/') + "/api/health"
         val command = resolveServerCommand(context)
         if (command == null) {

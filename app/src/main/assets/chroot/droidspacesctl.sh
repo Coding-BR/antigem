@@ -85,6 +85,7 @@ case "$op" in
     info >/dev/null || die "Container is not running"
     user_run id -u;;
   droidspaces-info) info;;
+  droidspaces-routes) user_run /bin/sh -c 'cat /proc/net/route';;
   droidspaces-start) ds start;;
   droidspaces-connect)
     case "$port" in ''|*[!0-9]*) die "Invalid port";; esac

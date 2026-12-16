@@ -28,6 +28,7 @@ import (
 	"gemini-server/pkg/claude"
 	"gemini-server/pkg/codex"
 	"gemini-server/pkg/config"
+	"gemini-server/pkg/droidspacesrelay"
 	"gemini-server/pkg/dsh"
 	"gemini-server/pkg/handlers"
 	"gemini-server/pkg/hub"
@@ -192,6 +193,7 @@ func main() {
 	var showToken bool
 	var tzOffsetSec int
 	var tzName string
+	var androidJarvisRelay string
 	hubPort := "1235"
 
 	// Parse command line arguments
@@ -280,6 +282,8 @@ func main() {
 				cfg.Port = os.Args[i+1]
 				i++
 			}
+		case strings.HasPrefix(arg, "--android-jarvis-relay="):
+			androidJarvisRelay = strings.TrimPrefix(arg, "--android-jarvis-relay=")
 		case strings.HasPrefix(arg, "--bind="):
 			cfg.Bind = strings.TrimPrefix(arg, "--bind=")
 		case arg == "--bind":
@@ -345,6 +349,19 @@ func main() {
 		fmt.Printf("  \033[1;32m✓ Unpatch Succeeded:\033[0m Header restored to standard '%s' in %v\n", restoredHeader, elapsed)
 		fmt.Println("\033[1;36m============================================================\033[0m")
 		os.Exit(0)
+	}
+
+	var jarvisRelay *droidspacesrelay.Relay
+	var jarvisRelayError string
+	if androidJarvisRelay != "" {
+		var err error
+		jarvisRelay, err = droidspacesrelay.Start(androidJarvisRelay)
+		if err != nil {
+			jarvisRelayError = err.Error()
+			log.Printf("Droidspaces Jarvis relay unavailable: %v", err)
+		} else {
+			log.Print("Droidspaces Jarvis loopback relay ready")
+		}
 	}
 
 	// Configure local timezone if offset or name is specified (or in environment)
@@ -565,6 +582,14 @@ func main() {
 
 	// REST Endpoints
 	mux.HandleFunc("/api/health", h.HealthHandler)
+	mux.HandleFunc("/api/jarvis-relay/health", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"requested": androidJarvisRelay != "",
+			"listening": jarvisRelay != nil,
+			"error":     jarvisRelayError,
+		})
+	})
 	mux.HandleFunc("/api/status", h.StatusHandler)
 	mux.HandleFunc("/api/shutdown", h.ShutdownHandler)
 	mux.HandleFunc("/api/auth/login-url", h.GetLoginURLHandler)
@@ -937,6 +962,9 @@ func main() {
 	defer cancel()
 	_ = server.Shutdown(ctx)
 	_ = server.Close()
+	if jarvisRelay != nil {
+		_ = jarvisRelay.Close()
+	}
 
 	fmt.Println("✅ antiGem Go server stopped.")
 	runLogFile.Close()

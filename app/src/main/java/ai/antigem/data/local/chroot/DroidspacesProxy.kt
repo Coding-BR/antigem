@@ -187,6 +187,7 @@ object DroidspacesProxy {
 
     @Synchronized
     fun stop() {
+        DroidspacesJarvisBridge.stop()
         listeners.forEach { runCatching { it.close() } }
         callbackListeners.values.forEach { runCatching { it.close() } }
         callbackListeners.clear()

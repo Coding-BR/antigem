@@ -115,6 +115,21 @@ object DroidspacesManager {
         return runCatching { JSONObject(r.out.joinToString("\n")).getString("networking_mode") }.getOrNull()
     }
 
+    data class JarvisRoute(val gateway: java.net.InetAddress, val client: java.net.InetAddress)
+
+    suspend fun jarvisRoute(context: Context, install: ChrootInstall): JarvisRoute? {
+        val args = listOf("--root", install.path, "--user", install.user)
+        val info = ChrootManager.runCtl(context, listOf("droidspaces-info") + args, timeoutMs = 30_000L)
+        if (!info.ok) return null
+        val json = runCatching { JSONObject(info.out.joinToString("\n")) }.getOrNull() ?: return null
+        if (!json.optString("networking_mode").equals("nat", ignoreCase = true)) return null
+        val client = DroidspacesRouteParser.privateIpv4(json.optString("nat_ip").substringBefore('/')) ?: return null
+        val routes = ChrootManager.runCtl(context, listOf("droidspaces-routes") + args, timeoutMs = 30_000L)
+        if (!routes.ok) return null
+        val gateway = DroidspacesRouteParser.defaultGateway(routes.out.joinToString("\n")) ?: return null
+        return JarvisRoute(gateway, client)
+    }
+
     suspend fun defaultUser(context: Context, name: String): String {
         require(validName(name))
         val r = ChrootManager.runCtl(context, listOf("droidspaces-default-user", "--root", PREFIX + name), timeoutMs = 30_000L)

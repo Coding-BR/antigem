@@ -13,10 +13,12 @@ import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.URLDecoder
 import java.util.concurrent.Executors
+import java.util.concurrent.Semaphore
 
 /**
  * Embedded Local Bridge Server providing JSON-RPC 2.0 MCP and REST APIs
@@ -57,6 +59,7 @@ class AndroidLocalBridgeServer private constructor() {
         private const val MAX_HEADER_BYTES = 64 * 1024
         /** Uploads arrive as base64 in JSON: allow large bodies, but not unbounded ones. */
         private const val MAX_BODY_BYTES = 512L * 1024 * 1024
+        private const val MAX_JARVIS_BODY_BYTES = 16L * 1024 * 1024
         /** Differs from the old com.termux build's port so both apps can run together. */
         val DEFAULT_PORT = ai.antigem.BuildConfig.BROWSER_MCP_PORT
         val EXTENSION_HOST_PORT = DEFAULT_PORT + 100
@@ -64,6 +67,9 @@ class AndroidLocalBridgeServer private constructor() {
     }
 
     private var serverSocket: ServerSocket? = null
+    private var droidspacesJarvisSocket: ServerSocket? = null
+    private var droidspacesJarvisClient: InetAddress? = null
+    private val droidspacesJarvisSlots = Semaphore(16)
     private var isRunning = false
     private val serverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     // one thread per open request: Flow calls wait up to ~50 s each, so a fixed pool would make parallel calls queue
@@ -123,7 +129,62 @@ class AndroidLocalBridgeServer private constructor() {
         }
     }
 
+    /**
+     * Expose only /jarvis on the selected Droidspaces NAT gateway. The container IP and the
+     * regular device key are both required. Other bridge endpoints remain loopback-only.
+     */
+    @Synchronized
+    fun startDroidspacesJarvis(context: Context, gateway: InetAddress, client: InetAddress): String? {
+        if (!gateway.isSiteLocalAddress || !client.isSiteLocalAddress || gateway == client) {
+            return "Droidspaces Jarvis requires private IPv4 addresses"
+        }
+        if (droidspacesJarvisSocket?.isClosed == false &&
+            droidspacesJarvisSocket?.inetAddress == gateway && droidspacesJarvisClient == client) return null
+        stopDroidspacesJarvis()
+        val listener = ServerSocket()
+        try {
+            appContext = context.applicationContext
+            LocalServerAuth.key(context)
+            listener.reuseAddress = true
+            listener.bind(InetSocketAddress(gateway, DEFAULT_PORT), 16)
+            droidspacesJarvisSocket = listener
+            droidspacesJarvisClient = client
+        } catch (e: Exception) {
+            runCatching { listener.close() }
+            return "Cannot bind Droidspaces Jarvis gateway: " + (e.message ?: e.javaClass.simpleName)
+        }
+        serverScope.launch {
+            try {
+                while (!listener.isClosed) {
+                    val socket = listener.accept()
+                    if (socket.inetAddress != client || !droidspacesJarvisSlots.tryAcquire()) {
+                        runCatching { socket.close() }
+                        continue
+                    }
+                    clientThreadPool.execute {
+                        try { handleClient(socket, jarvisOnly = true) }
+                        finally { droidspacesJarvisSlots.release() }
+                    }
+                }
+            } catch (e: Exception) {
+                if (!listener.isClosed) Log.w(TAG, "Droidspaces Jarvis accept failed", e)
+            } finally {
+                runCatching { listener.close() }
+            }
+        }
+        Log.i(TAG, "Droidspaces Jarvis listening on " + gateway.hostAddress + ":" + DEFAULT_PORT)
+        return null
+    }
+
+    @Synchronized
+    fun stopDroidspacesJarvis() {
+        runCatching { droidspacesJarvisSocket?.close() }
+        droidspacesJarvisSocket = null
+        droidspacesJarvisClient = null
+    }
+
     fun stop() {
+        stopDroidspacesJarvis()
         isRunning = false
         try {
             serverSocket?.close()
@@ -149,7 +210,7 @@ class AndroidLocalBridgeServer private constructor() {
      * Content-Length bytes (or a chunked body). Content-Length counts bytes, so the body must never be read as
      * characters: a prompt with any non-ASCII character would otherwise wait for bytes that never come.
      */
-    private fun readRequest(input: InputStream): HttpRequest? {
+    private fun readRequest(input: InputStream, maxBodyBytes: Long): HttpRequest? {
         val head = ByteArrayOutputStream()
         while (true) {
             val b = input.read()
@@ -174,10 +235,10 @@ class AndroidLocalBridgeServer private constructor() {
             if (colon > 0) headers[line.substring(0, colon).trim().lowercase()] = line.substring(colon + 1).trim()
         }
         val bodyBytes = when {
-            headers["transfer-encoding"]?.contains("chunked", ignoreCase = true) == true -> readChunked(input)
+            headers["transfer-encoding"]?.contains("chunked", ignoreCase = true) == true -> readChunked(input, maxBodyBytes)
             else -> {
                 val length = headers["content-length"]?.toLongOrNull() ?: 0L
-                if (length > MAX_BODY_BYTES) throw java.io.IOException("request body too large ($length bytes)")
+                if (length < 0 || length > maxBodyBytes) throw java.io.IOException("invalid request body length")
                 readExactly(input, length.toInt())
             }
         }
@@ -206,7 +267,7 @@ class AndroidLocalBridgeServer private constructor() {
         return line.toString(Charsets.US_ASCII.name())
     }
 
-    private fun readChunked(input: InputStream): ByteArray {
+    private fun readChunked(input: InputStream, maxBodyBytes: Long): ByteArray {
         val body = ByteArrayOutputStream()
         while (true) {
             val size = readAsciiLine(input).substringBefore(';').trim().toLongOrNull(16)
@@ -216,14 +277,14 @@ class AndroidLocalBridgeServer private constructor() {
                 while (readAsciiLine(input).isNotEmpty()) Unit
                 break
             }
-            if (body.size() + size > MAX_BODY_BYTES) throw java.io.IOException("request body too large")
+            if (size < 0 || size > maxBodyBytes - body.size()) throw java.io.IOException("invalid request body size")
             body.write(readExactly(input, size.toInt()))
             readAsciiLine(input) // CRLF after the chunk
         }
         return body.toByteArray()
     }
 
-    private fun handleClient(socket: Socket) {
+    private fun handleClient(socket: Socket, jarvisOnly: Boolean = false) {
         var request: HttpRequest? = null
         var output: TrackingOutputStream? = null
         try {
@@ -231,7 +292,7 @@ class AndroidLocalBridgeServer private constructor() {
             val input = java.io.BufferedInputStream(socket.getInputStream(), 64 * 1024)
             val out = TrackingOutputStream(java.io.BufferedOutputStream(socket.getOutputStream(), 64 * 1024))
             output = out
-            val req = readRequest(input) ?: return
+            val req = readRequest(input, if (jarvisOnly) MAX_JARVIS_BODY_BYTES else MAX_BODY_BYTES) ?: return
             request = req
 
             val method = req.method
@@ -240,6 +301,11 @@ class AndroidLocalBridgeServer private constructor() {
             val queryString = if (rawPath.contains("?")) rawPath.substringAfter("?") else ""
             val headers = req.headers
             val body = req.body
+
+            if (jarvisOnly && path != "/jarvis") {
+                sendResponse(out, 404, "application/json", "{}")
+                return
+            }
 
             // Handle CORS preflight
             if (method == "OPTIONS") {
