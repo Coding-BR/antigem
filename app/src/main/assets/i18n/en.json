@@ -11744,7 +11744,9 @@
     "settings.droidspacesCard.hostWarning": "Droidspaces will start this container and save host networking. It will share the Android network namespace.",
     "settings.droidspacesCard.connectWarning": "Switch the AntiGem runtime to this container. The current AntiGem bridge will be stopped.",
     "settings.droidspacesCard.rootWarning": "The root user can have access to the Android host. Choose a regular Linux user if available.",
-    "settings.droidspacesCard.shareFolders": "Share the AntiGem X11 socket directory with this container (saved in Droidspaces)."
+    "settings.droidspacesCard.shareFolders": "Share the AntiGem X11 socket directory with this container (saved in Droidspaces).",
+    "local.storageSpace.containerNeedsSpace": "The Linux container has {available} free. Installing {what} needs about {required} free. Free space inside the container or enlarge its root filesystem, then retry.",
+    "local.storageSpace.containerRanOutOfStorage": "The Linux container ran out of storage. Check free space in its root filesystem before retrying."
   },
   "notes": {
     "settings.language.aiOff": "Segmented button: the agent picks its reply language",

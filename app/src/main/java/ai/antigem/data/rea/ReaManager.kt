@@ -6,6 +6,7 @@ import android.system.Os
 import android.system.OsConstants
 import android.util.Log
 import ai.antigem.BuildConfig
+import ai.antigem.data.local.LinuxDiskSpace
 import ai.antigem.data.local.LocalEnvironmentManager
 import ai.antigem.data.local.StorageSpace
 import ai.antigem.data.local.TermuxRelocation
@@ -543,8 +544,23 @@ object ReaManager {
             // Enough storage for every part (their listed sizes, plus room for apt / npm while they install)?
             val chroot = ChrootSetup.install()
             val needed = components.sumOf { if (chroot != null && it == Component.CONTAINER) 0L else StorageSpace.parseSize(it.size) }
-            StorageSpace.shortage(chroot?.let { File(it.path) } ?: appContext.filesDir, needed + StorageSpace.MARGIN_BYTES,
-                if (components.size == 1) components[0].label else L.rea.manager.theseComponentscountParts(components.size))?.let {
+            val what = if (components.size == 1) components[0].label else L.rea.manager.theseComponentscountParts(components.size)
+            val required = needed + StorageSpace.MARGIN_BYTES
+            val shortage = if (chroot != null) {
+                // Droidspaces may use a fixed-size image. Android's /data free space is unrelated to its root filesystem.
+                val probe = ChrootSetup.asRoot(appContext, chroot, "LC_ALL=C df -Pk /", timeoutMs = 15_000L)
+                val free = if (probe.ok) LinuxDiskSpace.availableBytes(probe.out) else null
+                if (free == null) {
+                    Log.w(TAG, "Could not read Linux root filesystem free space: ${probe.message()}")
+                    null
+                } else if (free < required) {
+                    L.local.storageSpace.containerNeedsSpace(what = what, available = StorageSpace.format(free),
+                        required = StorageSpace.format(required))
+                } else null
+            } else {
+                StorageSpace.shortage(appContext.filesDir, required, what)
+            }
+            shortage?.let {
                 report(it, isError = true)
                 return@runTask
             }
@@ -944,7 +960,7 @@ object ReaManager {
         val r = ChrootSetup.runScript(appContext, install, CHROOT_SHARE, "rea-setup.sh", step.split(' ').filter { it.isNotBlank() },
             timeoutSeconds * 1000) { line -> if (line.isNotBlank()) appendLog(line.trimEnd()) }
         if (!r.ok) {
-            val last = if (_state.value.log.takeLast(40).any(StorageSpace::isOutOfSpaceLine)) StorageSpace.outOfSpaceMessage()
+            val last = if (_state.value.log.takeLast(40).any(StorageSpace::isOutOfSpaceLine)) L.local.storageSpace.containerRanOutOfStorage
                 else _state.value.log.lastOrNull { it.startsWith("✗") }?.removePrefix("✗ ")
             report(last ?: L.rea.manager.theStepStepFailedExitExitcode(step, r.exitCode), isError = true)
             return false
@@ -994,7 +1010,9 @@ object ReaManager {
         val failure = when (val end = ReaSetupTerminal.run(session, step, timeoutSeconds * 1000)) {
             is ReaSetupTerminal.End.Exit -> if (end.code == 0) null else {
                 val lines = ReaSetupTerminal.recentLines(session)
-                if (lines.takeLast(40).any(StorageSpace::isOutOfSpaceLine)) StorageSpace.outOfSpaceMessage()
+                if (lines.takeLast(40).any(StorageSpace::isOutOfSpaceLine)) {
+                    if (chroot != null) L.local.storageSpace.containerRanOutOfStorage else StorageSpace.outOfSpaceMessage()
+                }
                 else lines.lastOrNull { it.trimStart().startsWith("✗") }?.trimStart()?.removePrefix("✗")?.trim()
                     ?: L.rea.manager.theStepStepFailedExitExitcode(step, end.code)
             }
