@@ -63,6 +63,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.data.agent.codex.CodexChatBackend
+import ai.antigem.data.agent.codex.McpRepoImport
 import ai.antigem.data.agent.opencode.a
 import ai.antigem.data.agent.opencode.o
 import ai.antigem.data.agent.opencode.str
@@ -94,7 +95,10 @@ private data class McpDraft(
     val command: String = "",
     val env: String = "",
     val isNew: Boolean = true,
-    val refreshDeviceId: Boolean = false
+    val refreshDeviceId: Boolean = false,
+    val cwd: String = "",
+    val importedCommand: List<String>? = null,
+    val fromRepository: Boolean = false
 )
 
 private class CodexMcpPreset(val name: String, val subtitle: String, val icon: ImageVector, val accent: Color, val draft: McpDraft?)
@@ -138,6 +142,7 @@ fun CodexMcpPage(backend: CodexChatBackend, onOpenRea: () -> Unit = {}, onOpenRe
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var draft by remember { mutableStateOf<McpDraft?>(null) }
+    var showGithub by remember { mutableStateOf(false) }
     var choosePlugin by remember { mutableStateOf(false) }
     var showReaDialog by remember { mutableStateOf(false) }
     var toggling by remember { mutableStateOf<String?>(null) } // server being turned off or on
@@ -219,6 +224,7 @@ fun CodexMcpPage(backend: CodexChatBackend, onOpenRea: () -> Unit = {}, onOpenRe
                 if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = CodexAccent)
                 else IconButton(onClick = { scope.launch { reload() } }) { Icon(Icons.Outlined.Refresh, L.common.refresh) }
             }
+            TextButton(onClick = { showGithub = true }) { Text(L.codex.mcp.importFromGithub) }
             Spacer(Modifier.height(10.dp))
             Text(
                 L.common.quickPresets, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
@@ -317,6 +323,8 @@ fun CodexMcpPage(backend: CodexChatBackend, onOpenRea: () -> Unit = {}, onOpenRe
                             command = (listOfNotNull(c.str("command")) + c.a("args").orEmpty().map { (it as? JsonPrimitive)?.content.orEmpty() })
                                 .joinToString(" ") { if (it.contains(' ')) "\"$it\"" else it },
                             env = stringsOf(c, "env").entries.joinToString("\n") { "${it.key}=${it.value}" },
+                            cwd = c.str("cwd").orEmpty(),
+                            importedCommand = listOfNotNull(c.str("command")) + c.a("args").orEmpty().map { (it as? JsonPrimitive)?.content.orEmpty() },
                             isNew = false
                         ) else McpDraft(
                             name = srv.name, url = url,
@@ -338,17 +346,32 @@ fun CodexMcpPage(backend: CodexChatBackend, onOpenRea: () -> Unit = {}, onOpenRe
         }
     }
 
+    if (showGithub) CodexGithubMcpDialog(onDismiss = { showGithub = false }) { server ->
+        showGithub = false
+        draft = McpDraft(
+            name = server.name, remote = server.url.isNotBlank(), url = server.url,
+            headers = lines(server.headers), cwd = server.cwd, fromRepository = true,
+            command = server.command.joinToString(" ") { if (it.any(Char::isWhitespace)) "\"$it\"" else it },
+            importedCommand = server.command, env = server.env.entries.joinToString("\n") { "${it.key}=${it.value}" }
+        )
+    }
     draft?.let { d ->
         McpServerDialog(d, onDismiss = { draft = null }) { saved, done ->
             scope.launch {
                 val name = saved.name.trim()
+                if (saved.fromRepository && servers.any { it.name == name }) {
+                    AppToastHelper.showToast(L.codex.mcp.repositoryNameExists, ChatToastType.ERROR)
+                    done()
+                    return@launch
+                }
                 val r = if (saved.remote) {
                     val url = saved.url.trim()
                     val entered = parsePairs(saved.headers, ':')
                     val headers = if (d.refreshDeviceId) McpDeviceId.editedHeaders(url, entered, deviceId) else entered
                     if (d.refreshDeviceId && url == d.url.trim()) backend.updateMcpHeaders(name, d.url, headers)
                     else backend.addRemoteMcp(name, url, headers)
-                } else backend.addLocalMcp(name, splitCommand(saved.command), parsePairs(saved.env, '='))
+                } else backend.addLocalMcp(name, saved.importedCommand ?: splitCommand(saved.command),
+                    parsePairs(saved.env, '='), saved.cwd.trim().ifBlank { null })
                 r.onSuccess {
                     AppToastHelper.showToast("${saved.name.trim()} saved", ChatToastType.SUCCESS)
                     draft = null
@@ -365,12 +388,16 @@ private fun McpServerDialog(initial: McpDraft, onDismiss: () -> Unit, onSave: (M
     var d by remember { mutableStateOf(initial) }
     var saving by remember { mutableStateOf(false) }
     val nameOk = Regex("^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$").matches(d.name.trim())
-    val ok = nameOk && if (d.remote) d.url.trim().let { it.startsWith("http://") || it.startsWith("https://") } else splitCommand(d.command).isNotEmpty()
+    val githubRepoUrl = d.remote && McpRepoImport.source(d.url) != null
+    val unresolved = d.fromRepository && listOf(d.url, d.command, d.env, d.headers, d.cwd).any { '$' in it && '{' in it }
+    val ok = nameOk && !githubRepoUrl && !unresolved && if (d.remote) d.url.trim().let { it.startsWith("http://") || it.startsWith("https://") } else splitCommand(d.command).isNotEmpty()
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (initial.isNew) L.codex.mcp.addAnMcpServer else L.codex.mcp.editName(initial.name), fontWeight = FontWeight.Bold) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (initial.fromRepository) Text(L.codex.mcp.repositorySaveWarning, style = MaterialTheme.typography.bodySmall)
+                if (githubRepoUrl) Text(L.codex.mcp.githubUrlNotServer, color = MaterialTheme.colorScheme.error)
                 if (initial.refreshDeviceId && d.remote && McpDeviceId.isAppEndpoint(d.url)) {
                     Text(L.settings.mcpDeviceId.saveHint, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 8.dp))
                 }
@@ -391,8 +418,11 @@ private fun McpServerDialog(initial: McpDraft, onDismiss: () -> Unit, onSave: (M
                     OutlinedTextField(d.headers, { d = d.copy(headers = it) }, label = { Text(L.codex.mcp.headersOnePerLineNameValue) },
                         minLines = 2, modifier = Modifier.fillMaxWidth())
                 } else {
-                    OutlinedTextField(d.command, { d = d.copy(command = it) }, label = { Text(L.common.command) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    OutlinedTextField(d.command, { d = d.copy(command = it, importedCommand = null) }, label = { Text(L.common.command) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                         placeholder = { Text("npx -y @modelcontextprotocol/server-filesystem ~/projects") })
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(d.cwd, { d = d.copy(cwd = it) }, label = { Text(L.codex.mcp.workingDirectory) },
+                        singleLine = true, modifier = Modifier.fillMaxWidth())
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(d.env, { d = d.copy(env = it) }, label = { Text("Environment (one per line, KEY=value)") },
                         minLines = 2, modifier = Modifier.fillMaxWidth())

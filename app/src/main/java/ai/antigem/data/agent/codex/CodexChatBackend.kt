@@ -1630,10 +1630,11 @@ class CodexChatBackend(
     }
 
     /** Adds (or replaces) a local MCP server (a command Codex starts) for every Codex chat. */
-    suspend fun addLocalMcp(name: String, command: List<String>, env: Map<String, String>): Result<Unit> {
+    suspend fun addLocalMcp(name: String, command: List<String>, env: Map<String, String>, cwd: String? = null): Result<Unit> {
         if (command.isEmpty()) return Result.failure(IllegalArgumentException("The command is empty"))
         return writeMcp(name, buildJsonObject {
             put("command", command.first())
+            if (!cwd.isNullOrBlank()) put("cwd", cwd)
             if (command.size > 1) put("args", JsonArray(command.drop(1).map { JsonPrimitive(it) }))
             if (env.isNotEmpty()) put("env", JsonObject(env.mapValues { JsonPrimitive(it.value) }))
         })
