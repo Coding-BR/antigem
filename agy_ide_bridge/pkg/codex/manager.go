@@ -170,6 +170,10 @@ type Manager struct {
 	verModTime time.Time
 	version    string
 
+	pluginCatalogMu    sync.Mutex
+	pluginCatalogCache *pluginCatalogSnapshot
+	pluginCatalogAt    time.Time
+
 	jobMu sync.Mutex
 	job   *installJob
 

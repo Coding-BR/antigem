@@ -126,7 +126,20 @@ func (m *Manager) handleRPC(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
-	res, err := m.Call(ctx, body.Method, body.Params)
+	var res json.RawMessage
+	var err error
+	if body.Method == "plugin/list" && r.URL.Query().Get("compact") == "plugins" {
+		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		res, err = m.pluginCatalog(ctx, body.Params, r.URL.Query().Get("q"), limit)
+	} else {
+		res, err = m.Call(ctx, body.Method, body.Params)
+		if err == nil && (body.Method == "plugin/install" || body.Method == "plugin/uninstall" ||
+			body.Method == "config/batchWrite" || strings.HasPrefix(body.Method, "marketplace/")) {
+			m.pluginCatalogMu.Lock()
+			m.pluginCatalogCache = nil
+			m.pluginCatalogMu.Unlock()
+		}
+	}
 	if err != nil {
 		resp := map[string]interface{}{"success": false, "error": err.Error()}
 		var rpcErr *RPCError

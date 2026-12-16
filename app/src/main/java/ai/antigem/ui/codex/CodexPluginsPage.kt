@@ -89,12 +89,15 @@ private data class CxPlugin(
 
 private data class CxMarketplace(val name: String, val title: String, val path: String?, val plugins: List<CxPlugin>)
 
-private data class CxPluginData(val marketplaces: List<CxMarketplace>, val loadErrors: List<String>) {
+private data class CxPluginData(
+    val marketplaces: List<CxMarketplace>, val loadErrors: List<String>,
+    val matched: Int, val sent: Int
+) {
     val all: List<CxPlugin> = marketplaces.flatMap { it.plugins }.distinctBy { it.id }
 }
 
 private fun parsePluginList(result: JsonElement): CxPluginData {
-    val o = result as? JsonObject ?: return CxPluginData(emptyList(), emptyList())
+    val o = result as? JsonObject ?: return CxPluginData(emptyList(), emptyList(), 0, 0)
     val markets = o.a("marketplaces").orEmpty().mapNotNull { m ->
         val mo = m as? JsonObject ?: return@mapNotNull null
         val name = mo.str("name") ?: return@mapNotNull null
@@ -119,7 +122,10 @@ private fun parsePluginList(result: JsonElement): CxPluginData {
         CxMarketplace(name, mo.o("interface").str("displayName") ?: name, path, plugins)
     }.distinctBy { it.name } // marketplace and plugin rows are keyed by name / id: a repeat would crash the list
     val errors = o.a("marketplaceLoadErrors").orEmpty().mapNotNull { (it as? JsonObject)?.str("message") }
-    return CxPluginData(markets, errors)
+    val catalog = o.o("antigemCatalog")
+    return CxPluginData(markets, errors,
+        catalog?.get("matched")?.toString()?.toIntOrNull() ?: markets.sumOf { it.plugins.count { p -> !p.installed } },
+        catalog?.get("sent")?.toString()?.toIntOrNull() ?: markets.sumOf { it.plugins.count { p -> !p.installed } })
 }
 
 /** "method not found" from an older Codex: the plugin commands came with newer versions. */
@@ -148,6 +154,7 @@ fun CodexPluginsPage(backend: CodexChatBackend) {
     // Marketplaces tab: the marketplace whose plugins are shown under it, and the filter of that list
     var expandedMarket by remember { mutableStateOf<String?>(null) }
     var marketQuery by remember { mutableStateOf("") }
+    var limit by remember { mutableIntStateOf(150) }
     var scrollToMarket by remember { mutableStateOf<String?>(null) }
     // a repository Codex couldn't add as a marketplace: (source, why) for the "Set up with AI" dialog
     var aiSetup by remember { mutableStateOf<Pair<String, String?>?>(null) }
@@ -155,12 +162,15 @@ fun CodexPluginsPage(backend: CodexChatBackend) {
 
     suspend fun reload() {
         loading = true
-        backend.client.rpc("plugin/list", buildJsonObject { }, timeoutMs = 90_000)
+        backend.client.pluginCatalog(if (tab == 1) query else if (tab == 2) marketQuery else "", limit)
             .onSuccess { data = parsePluginList(it); error = null }
             .onFailure { error = friendly(it) }
         loading = false
     }
-    LaunchedEffect(Unit) { reload() }
+    LaunchedEffect(tab, query, marketQuery, limit) {
+        kotlinx.coroutines.delay(300)
+        reload()
+    }
 
     fun run(key: String, action: String, method: String, params: JsonObject, done: (JsonElement) -> String) {
         ops[key] = action
@@ -208,8 +218,7 @@ fun CodexPluginsPage(backend: CodexChatBackend) {
         }
         val installed = d.all.filter { it.installed }
         val available = d.all.filter { !it.installed }
-        val q = query.trim().lowercase()
-        val results = if (q.isEmpty()) available else available.filter { "${it.title}\n${it.name}\n${it.description}\n${it.category.orEmpty()}\n${it.marketplace}".lowercase().contains(q) }
+        val results = available
         val listState = rememberLazyListState()
         LaunchedEffect(scrollToMarket, d) {
             val name = scrollToMarket ?: return@LaunchedEffect
@@ -251,9 +260,12 @@ fun CodexPluginsPage(backend: CodexChatBackend) {
                 }
                 1 -> {
                     item(key = "search") {
-                        OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text(L.codex.plugins.searchAvailablecountPlugins(available.size)) }, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(query, { query = it; limit = 150 }, singleLine = true, placeholder = { Text(L.codex.plugins.searchAvailablecountPlugins(available.size)) }, modifier = Modifier.fillMaxWidth())
                     }
-                    item(key = "count") { Hint("${results.size} plugin(s)") }
+                    item(key = "count") { Hint("${results.size} / ${d.matched} plugin(s)") }
+                    if (d.sent < d.matched && limit < 3000) item(key = "more_discover") {
+                        OutlinedButton(onClick = { limit = (limit + 150).coerceAtMost(3000) }) { Text("Load more") }
+                    }
                     items(results.size, key = { "a_" + results[it].id }) { i ->
                         val p = results[i]
                         PluginCard(p, ops[p.id]) {
@@ -346,14 +358,17 @@ fun CodexPluginsPage(backend: CodexChatBackend) {
                         if (open) {
                             // its plugins, to install right here (the same as from Discover)
                             val plugins = m.plugins.sortedBy { it.title.lowercase() }
-                            if (plugins.size > 8) item(key = "mq_" + m.name) {
-                                OutlinedTextField(marketQuery, { marketQuery = it }, singleLine = true, placeholder = { Text(L.codex.plugins.searchPluginscountPluginsInTitle(plugins.size, m.title)) },
+                            item(key = "mq_" + m.name) {
+                                OutlinedTextField(marketQuery, { marketQuery = it; limit = 150 }, singleLine = true, placeholder = { Text(L.codex.plugins.searchPluginscountPluginsInTitle(plugins.size, m.title)) },
                                     modifier = Modifier.fillMaxWidth().padding(start = 12.dp))
                             }
                             val mq = marketQuery.trim().lowercase()
                             val shown = if (mq.isEmpty()) plugins else plugins.filter { "${it.title}\n${it.name}\n${it.description}\n${it.category.orEmpty()}".lowercase().contains(mq) }
                             if (plugins.isEmpty()) item(key = "me_" + m.name) {
                                 Column(Modifier.padding(start = 12.dp)) { Hint(L.codex.plugins.noPluginsInThisMarketplaceYet) }
+                            }
+                            if (d.sent < d.matched && limit < 3000) item(key = "more_" + m.name) {
+                                OutlinedButton(onClick = { limit = (limit + 150).coerceAtMost(3000) }) { Text("Load more") }
                             }
                             items(shown.size, key = { "mp_" + m.name + "_" + shown[it].id }) { j ->
                                 val p = shown[j]

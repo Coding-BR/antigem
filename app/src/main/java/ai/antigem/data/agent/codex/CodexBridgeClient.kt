@@ -147,6 +147,23 @@ class CodexBridgeClient(private val bridge: AgyBridgeService = AgyBridgeService.
         (o["result"] ?: JsonNull) to size
     }
 
+    /** Fetch only the fields displayed by the plugin catalog, with server-side search and a size limit. */
+    suspend fun pluginCatalog(query: String, limit: Int): Result<JsonElement> = runCatching {
+        val encoded = java.net.URLEncoder.encode(query, "UTF-8")
+        val path = "/rpc?compact=plugins&limit=$limit&q=$encoded"
+        val body = buildJsonObject {
+            put("method", "plugin/list")
+            put("params", JsonObject(emptyMap()))
+            put("timeout_ms", 90000)
+        }
+        val o = CodexJson.parseToJsonElement(execute(post(path, body))) as? JsonObject ?: error("Bad catalog response")
+        if (o["success"] != kotlinx.serialization.json.JsonPrimitive(true)) {
+            val message = (o["error"] as? JsonPrimitive)?.content ?: "Could not load Codex plugins"
+            throw CodexRpcException(message)
+        }
+        o["result"] ?: JsonNull
+    }
+
     /** Answers a waiting request (approval, question) with [result]. */
     suspend fun reply(key: String, result: JsonElement): Result<Unit> = runCatching {
         val o = CodexJson.parseToJsonElement(execute(post("/requests/$key/reply", buildJsonObject { put("result", result) }))).obj()
