@@ -248,6 +248,36 @@ class CodexBridgeClient(private val bridge: AgyBridgeService = AgyBridgeService.
         CodexJson.decodeFromString<CodexStatus>(execute(Request.Builder().url(url("/status")).get().build()))
     }
 
+    @Serializable
+    data class AccountProfile(val id: String, val label: String)
+
+    @Serializable
+    data class AccountProfiles(val active: String, val profiles: List<AccountProfile>)
+
+    @Serializable
+    private data class ProfileResponse(val success: Boolean = false, val error: String? = null,
+        val result: AccountProfiles? = null, val created: String? = null)
+
+    private suspend fun profileRequest(path: String, body: JsonElement? = null): ProfileResponse {
+        val request = if (body == null) Request.Builder().url(url(path)).get().build() else post(path, body)
+        val response = CodexJson.decodeFromString<ProfileResponse>(execute(request))
+        if (!response.success) error(response.error ?: "Could not manage Codex accounts")
+        return response
+    }
+
+    suspend fun accountProfiles(): Result<AccountProfiles> = runCatching {
+        profileRequest("/profiles").result ?: error("Missing Codex accounts")
+    }
+
+    suspend fun createAccountProfile(label: String): Result<String> = runCatching {
+        profileRequest("/profiles", buildJsonObject { put("label", label) }).created?.takeIf { it.isNotBlank() }
+            ?: error("Missing new Codex account")
+    }
+
+    suspend fun activateAccountProfile(id: String): Result<AccountProfiles> = runCatching {
+        profileRequest("/profiles/activate", buildJsonObject { put("id", id) }).result ?: error("Missing Codex accounts")
+    }
+
     suspend fun restart(): Result<Unit> = runCatching {
         val r = CodexJson.decodeFromString<SimpleResponse>(execute(post("/restart", JsonObject(emptyMap()))))
         if (!r.success) error(r.error ?: "Codex did not restart")

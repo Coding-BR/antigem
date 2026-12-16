@@ -39,6 +39,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -611,6 +612,26 @@ class CodexChatBackend(
                 .onSuccess { refreshAccount() }
                 .onFailure { _toasts.tryEmit("Could not sign out: ${it.message}") }
         }
+    }
+
+    /** Drop the previous account's cached conversations and reload the selected Codex home. */
+    suspend fun accountProfileChanged() {
+        closeLoginCallback()
+        _login.value = null
+        _account.value = null
+        _rateLimits.value = null
+        withContext(worker) {
+            synchronized(created) { created.clear() }
+            running.clear()
+            localConversations.clear()
+            lastServerList = emptyList()
+            _conversations.value = emptyList()
+        }
+        if (store.currentConversation.value?.agent == AgentKind.CODEX) startNewChat()
+        refreshAccount()
+        refreshProviders()
+        refreshModels()
+        refreshThreads()
     }
 
     // ------------------------------------------------------------------ models, threads

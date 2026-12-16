@@ -106,6 +106,9 @@ var (
 )
 
 func (m *Manager) codexHome() string {
+	if h := m.activeProfileHome(); h != "" {
+		return h
+	}
 	if h := strings.TrimSpace(os.Getenv("CODEX_HOME")); h != "" {
 		return h
 	}

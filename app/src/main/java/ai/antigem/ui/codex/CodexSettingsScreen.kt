@@ -369,6 +369,9 @@ fun CodexSettingsScreen(
             }
         }
         if (page == CodexSettingsPage.ACCOUNT && status?.installed == true) {
+            CodexAccountProfilesPanel(backend)
+        }
+        if (page == CodexSettingsPage.ACCOUNT && status?.installed == true) {
             ai.antigem.ui.agents.AgentUninstallCard(
                 agentName = L.common.codex,
                 jobRunning = jobRunning,

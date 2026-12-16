@@ -170,6 +170,12 @@ type Manager struct {
 	verModTime time.Time
 	version    string
 
+	profileLifecycle sync.RWMutex
+	profilesMu       sync.Mutex
+	profilesLoaded   bool
+	profiles         accountProfiles
+	profilesErr      error
+
 	pluginCatalogMu    sync.Mutex
 	pluginCatalogCache *pluginCatalogSnapshot
 	pluginCatalogAt    time.Time
@@ -296,7 +302,13 @@ func (m *Manager) command(ctx context.Context, bin string, args ...string) *exec
 	if prefix := m.termuxPrefix(); !hasTmp && prefix != "" {
 		env = append(env, "TMPDIR="+filepath.Join(prefix, "tmp"))
 	}
-	cmd.Env = env
+	filtered := make([]string, 0, len(env)+1)
+	for _, e := range env {
+		if !strings.HasPrefix(e, "CODEX_HOME=") {
+			filtered = append(filtered, e)
+		}
+	}
+	cmd.Env = append(filtered, "CODEX_HOME="+m.codexHome())
 	return cmd
 }
 
@@ -366,6 +378,11 @@ func (m *Manager) recentLogs(n int) []string {
 
 // Ensure starts app-server when it is not running and waits until it is initialized.
 func (m *Manager) Ensure(ctx context.Context) (*process, error) {
+	m.profileLifecycle.RLock()
+	defer m.profileLifecycle.RUnlock()
+	if err := m.profileError(); err != nil {
+		return nil, err
+	}
 	m.reaperOnce.Do(func() { go m.reaper() })
 	for {
 		m.mu.Lock()
