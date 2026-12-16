@@ -162,6 +162,7 @@ object ChrootManager {
 
     /** Back to the Termux environment (the chroot keeps its files). */
     suspend fun useTermux(context: Context) {
+        DroidspacesBrowserProxy.stop()
         val auth = AuthPreferences(context)
         auth.setEnvironmentType(ENV_TERMUX)
         auth.applyLocalRuntimeUrls(chroot = false)

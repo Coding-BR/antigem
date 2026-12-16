@@ -39,11 +39,16 @@ object DroidspacesManager {
 
     internal fun save(context: Context, install: ChrootInstall) {
         require(isExternal(install.path) && validUser(install.user))
+        selected(context)?.takeIf { it.path != install.path || it.user != install.user }
+            ?.let { DroidspacesBrowserProxy.stop() }
         prefs(context).edit().putString("name", install.name).putString("user", install.user)
             .putString("os", install.os).commit()
     }
 
-    internal fun clear(context: Context) { prefs(context).edit().clear().commit() }
+    internal fun clear(context: Context) {
+        DroidspacesBrowserProxy.stop()
+        prefs(context).edit().clear().commit()
+    }
 
     fun install(container: Container, user: String): ChrootInstall {
         require(validName(container.name) && validUser(user))

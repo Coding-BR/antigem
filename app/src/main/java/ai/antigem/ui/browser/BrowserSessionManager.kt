@@ -51,6 +51,12 @@ import java.util.concurrent.ConcurrentLinkedDeque
 import kotlin.coroutines.resume
 import ai.antigem.i18n.L
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import ai.antigem.data.local.chroot.DroidspacesBrowserProxy
+import ai.antigem.data.local.chroot.DroidspacesBrowserUrl
 
 /**
  * Diagnostic Console Log entry captured from a live WebView tab.
@@ -577,6 +583,43 @@ class BrowserSessionManager private constructor() {
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val previewScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val previewLoads = ConcurrentHashMap<String, Job>()
+
+    private fun cancelPreviewLoad(tabId: String) {
+        previewLoads.remove(tabId)?.cancel()
+        DroidspacesBrowserProxy.releaseUnless(tabId, null)
+    }
+
+    private fun loadBrowserPage(tab: BrowserTabSession, view: WebView, url: String, extensions: Boolean = false) {
+        previewLoads.remove(tab.id)?.cancel()
+        val port = DroidspacesBrowserUrl.port(url)
+        DroidspacesBrowserProxy.releaseUnless(tab.id, port)
+        val navigate = {
+            if (extensions) BrowserExtensionManager.instance.loadWithExtensions(tab, view, url)
+            else view.loadUrl(url)
+        }
+        val context = appContext ?: view.context.applicationContext
+        if (port == null || DroidspacesBrowserProxy.owns(tab.id, port) ||
+            !ai.antigem.data.local.chroot.ChrootManager.isActive(context)) {
+            navigate()
+            return
+        }
+        val job = previewScope.launch(start = CoroutineStart.LAZY) {
+            try {
+                DroidspacesBrowserProxy.prepare(context, tab.id, url)
+                if (tab.webView === view && tabs.contains(tab)) navigate()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not prepare Droidspaces preview", e)
+                if (tab.webView === view && tabs.contains(tab)) navigate()
+            }
+        }
+        previewLoads[tab.id] = job
+        job.invokeOnCompletion { previewLoads.remove(tab.id, job) }
+        job.start()
+    }
 
     private data class AutomationInputState(
         val view: WebView,
@@ -755,6 +798,7 @@ class BrowserSessionManager private constructor() {
         cancelAllUserFileChoosers()
         // tabs is cleared below, before this post runs: work on a copy
         val closing = tabs.toList()
+        closing.forEach { cancelPreviewLoad(it.id) }
         mainHandler.post {
             closing.forEach { tabToRemove ->
                 try {
@@ -779,6 +823,7 @@ class BrowserSessionManager private constructor() {
         val index = tabs.indexOfFirst { it.id == tabId }
         if (index == -1) return false
         val tabToRemove = tabs[index]
+        cancelPreviewLoad(tabId)
         cancelUserFileChooserFor(tabToRemove.webView)
         setAutomationInput(tabToRemove, false)
         tabToRemove.pendingDialog?.answer(false)
@@ -816,6 +861,7 @@ class BrowserSessionManager private constructor() {
      */
     fun clearAllBrowsingData(context: Context, onDone: () -> Unit = {}) {
         cancelAllUserFileChoosers()
+        tabs.forEach { cancelPreviewLoad(it.id) }
         mainHandler.post {
             val ctx = context.applicationContext
             tabs.forEach { restoreAutomationInput(it.id) }
@@ -875,6 +921,10 @@ class BrowserSessionManager private constructor() {
 
     fun reloadTab(tabId: String? = null) {
         val tab = getTab(tabId) ?: return
+        if (DroidspacesBrowserUrl.port(tab.url) != null) {
+            loadUrlInTab(tab, tab.url)
+            return
+        }
         mainHandler.post {
             try {
                 tab.clearError()
@@ -940,11 +990,11 @@ class BrowserSessionManager private constructor() {
                 }
 
                 try {
-                    wv.loadUrl(effectiveUrl)
+                    loadBrowserPage(tab, wv, effectiveUrl)
                 } catch (e: Throwable) {
                     Log.w(TAG, "WebView loadUrl failed on existing instance, recreating WebView...", e)
                     wv = createWebView(effectiveCtx, tab, isDark = true)
-                    wv.loadUrl(effectiveUrl)
+                    loadBrowserPage(tab, wv, effectiveUrl)
                 }
             } catch (e: Throwable) {
                 Log.e(TAG, "Fatal error loading URL: $effectiveUrl", e)
@@ -1158,6 +1208,7 @@ class BrowserSessionManager private constructor() {
 
             webViewClient = object : WebViewClient() {
                 override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                    if (url != null) DroidspacesBrowserProxy.releaseUnless(tab.id, DroidspacesBrowserUrl.port(url))
                     tab.clearError()
                     tab.isLoading = true
                     tab.startLoadingWatchdog(mainHandler)
@@ -1358,6 +1409,10 @@ class BrowserSessionManager private constructor() {
                     val uri = request?.url ?: return false
                     val scheme = uri.scheme?.lowercase() ?: return false
                     if (scheme == "http" || scheme == "https" || scheme == "file" || scheme == "about" || scheme == "data") {
+                        if (request.isForMainFrame && request.hasGesture() && DroidspacesBrowserUrl.port(uri.toString()) != null) {
+                            loadUrlInTab(tab, uri.toString(), view?.context)
+                            return true
+                        }
                         // Detach DevTools sessions (extension host, browser MCP) before Google sign-in loads,
                         // so its bot checks never see an attached debugger. GET only: a POST cannot be replayed.
                         val target = uri.toString()
@@ -1564,7 +1619,7 @@ class BrowserSessionManager private constructor() {
         // A popup WebView must stay unused until WebViewTransport hands it to the opener
         if (!loadInitialUrl) return wv
         if (tab.url.isNotBlank() && tab.url != "about:blank") {
-            BrowserExtensionManager.instance.loadWithExtensions(tab, wv, tab.url)
+            loadBrowserPage(tab, wv, tab.url, extensions = true)
         } else {
             wv.loadUrl("about:blank")
         }
