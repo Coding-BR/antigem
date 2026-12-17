@@ -7,17 +7,21 @@
     <string name="jarvis_wake_local_unavailable">On-device speech recognition is unavailable on this Android device.</string>
     <string name="jarvis_wake_test_title">Voice recognition test</string>
     <string name="jarvis_wake_test_language">Recognition language: %1$s</string>
-    <string name="jarvis_wake_test_instructions">Start the test and say “%1$s”. The test stays on this device and sends no chat messages.</string>
+    <string name="jarvis_wake_test_instructions">Start the test, say “%1$s” by itself and pause. The test runs on this device.</string>
+    <string name="jarvis_wake_test_configure">Enter a wake phrase before starting the test.</string>
     <string name="jarvis_wake_test_start">Test voice recognition</string>
     <string name="jarvis_wake_test_stop">Stop test</string>
     <string name="jarvis_wake_test_listening">Listening for up to 12 seconds.</string>
     <string name="jarvis_wake_test_matched">Wake phrase recognized.</string>
-    <string name="jarvis_wake_test_mismatch">Speech was recognized, but the wake phrase did not match.</string>
-    <string name="jarvis_wake_test_timeout">No speech was recognized. Check the microphone and language, then try again.</string>
+    <string name="jarvis_wake_test_mismatch">Try saying the configured wake phrase by itself.</string>
+    <string name="jarvis_wake_test_timeout">The test timed out. Check the microphone and language, then try again.</string>
     <string name="jarvis_wake_test_stopped">Test stopped.</string>
     <string name="jarvis_wake_test_permission">Microphone permission is required. Check Android settings if permission was denied.</string>
     <string name="jarvis_wake_test_busy">Finish the current voice activity before starting the test.</string>
     <string name="jarvis_wake_test_heard">Recognized as: %1$s</string>
     <string name="jarvis_wake_short_mode">Phrase or isolated name</string>
     <string name="jarvis_wake_short_hint">Accepts the full phrase or the name spoken alone. Pause briefly after the name.</string>
+    <string name="jarvis_wake_exact_hint">Turn on hands-free mode, say the configured phrase by itself and pause before the command.</string>
+    <string name="jarvis_wake_followup_hint">In hands-free mode, say the wake phrase again before replying.</string>
+    <string name="jarvis_wake_before_reply">Say “%1$s”, pause, then answer.</string>
 </resources>

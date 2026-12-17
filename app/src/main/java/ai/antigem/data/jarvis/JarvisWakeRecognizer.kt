@@ -4,46 +4,47 @@ import android.content.Context
 import android.util.Log
 import java.util.concurrent.atomic.AtomicLong
 
-/** Use the silent local detector for Jarvis; retain Android recognition for custom phrases. */
-internal class JarvisWakeRecognizer(
-    context: Context,
-    private val allowSystemFallback: Boolean = true,
-    private val language: () -> String
-) {
+/** Local detection for supported phrases, finalized Android speech recognition for other names. */
+internal class JarvisWakeRecognizer(context: Context, allowSystemFallback: Boolean = true) {
     private val local = LocalJarvisWakeRecognizer(context)
-    private val android = AndroidWakeRecognizer(context, allowSystemFallback, language)
+    private val android = AndroidWakeRecognizer(context, allowSystemFallback)
     private val generation = AtomicLong()
-    @Volatile private var localFailed = false
 
     @Synchronized
     fun start(
-        onCandidates: (List<String>, Boolean) -> Unit,
+        config: JarvisWakeConfig,
+        onMatch: () -> Unit,
         onFailure: (String) -> Unit,
-        onFallback: () -> Unit
+        onFallback: () -> Unit,
+        onRejected: (String) -> Unit = {}
     ) {
         val id = generation.incrementAndGet()
-        val phrase = JarvisPreferences.wakePhrase.value
-        val mode = JarvisPreferences.wakeMatch.value
         fun legacy() {
-            if (generation.get() != id) return
-            onFallback()
-            android.start(
-                onCandidates = { words, final -> if (generation.get() == id) onCandidates(words, final) },
-                onFailure = { error -> if (generation.get() == id) onFailure(error) },
-                onFallback = {}
-            )
+            synchronized(this) {
+                if (generation.get() != id) return
+                android.start(
+                    language = config.languageTag,
+                    matches = config::matchesFinal,
+                    onMatch = { if (generation.get() == id) onMatch() },
+                    onRejected = { if (generation.get() == id) onRejected(it) },
+                    onFailure = { if (generation.get() == id) onFailure(it) }
+                )
+            }
+            if (generation.get() == id) onFallback()
         }
-        if (!localFailed && JarvisLocalWakePolicy.supports(phrase, mode)) {
-            local.start(phrase, mode,
-                onMatch = { if (generation.get() == id) onCandidates(listOf(it), true) },
+        val policy = JarvisLocalWakePolicy.forPhrases(config.accepted)
+        if (policy != null) {
+            local.start(policy,
+                onMatch = { if (generation.get() == id) onMatch() },
                 onFailure = {
                     if (generation.get() == id) {
                         Log.w("JarvisWake", "Local wake detector unavailable: $it")
-                        localFailed = true
                         legacy()
                     }
                 })
-        } else legacy()
+        } else if (config.accepted.isNotEmpty()) {
+            legacy()
+        }
     }
 
     @Synchronized

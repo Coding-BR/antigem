@@ -24,10 +24,10 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import ai.antigem.R
 import ai.antigem.data.jarvis.JarvisWakeRecognizer
+import ai.antigem.data.jarvis.JarvisWakeConfig
 import ai.antigem.data.jarvis.JarvisController
 import ai.antigem.data.jarvis.JarvisLanguage
 import ai.antigem.data.jarvis.JarvisPreferences
-import ai.antigem.data.jarvis.JarvisWakePhrases
 import kotlinx.coroutines.delay
 
 /** A short, local-only microphone check. Recognized text stays on this screen. */
@@ -36,15 +36,13 @@ internal fun JarvisWakeTestButton() {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val recognizer = remember(context.applicationContext) {
-        JarvisWakeRecognizer(context.applicationContext, allowSystemFallback = false) {
-            JarvisLanguage.recognitionTag()
-        }
+        JarvisWakeRecognizer(context.applicationContext, allowSystemFallback = false)
     }
     val language by JarvisPreferences.sttLanguage.state.collectAsState()
     val phrase by JarvisPreferences.wakePhrase.state.collectAsState()
-    val example = phrase.substringBefore(',').trim().ifBlank { "hey jarvis" }
-    val spokenExample = if (JarvisLanguage.recognitionTag().startsWith("pt", ignoreCase = true) &&
-        example.equals("hey jarvis", ignoreCase = true)) "Ei Jarvis" else example
+    val mode by JarvisPreferences.wakeMatch.state.collectAsState()
+    val languageTag = JarvisLanguage.resolveTag(language)
+    val config = remember(phrase, mode, languageTag) { JarvisWakeConfig(phrase, mode, languageTag) }
     var testing by remember { mutableStateOf(false) }
     var status by remember { mutableIntStateOf(0) }
     var heard by remember { mutableStateOf("") }
@@ -58,7 +56,7 @@ internal fun JarvisWakeTestButton() {
     }
 
     fun startTest() {
-        if (testing) return
+        if (testing || config.example == null) return
         heard = ""
         error = null
         if (!JarvisController.beginWakeTest()) {
@@ -67,20 +65,13 @@ internal fun JarvisWakeTestButton() {
         }
         testing = true
         status = R.string.jarvis_wake_test_listening
-        val mode = JarvisPreferences.wakeMatch.value
-        val pattern = JarvisWakePhrases.regex(phrase, mode == "name", mode == "short")
         recognizer.start(
-            onCandidates = { candidates, final ->
+            config,
+            onMatch = {
                 if (testing) {
-                    val match = JarvisWakePhrases.firstMatch(candidates, pattern)
-                    heard = (match ?: candidates.firstOrNull().orEmpty()).take(120)
-                    if (match != null) {
-                        status = R.string.jarvis_wake_test_matched
-                        stopTest()
-                    } else if (final && heard.isNotBlank()) {
-                        status = R.string.jarvis_wake_test_mismatch
-                        stopTest()
-                    }
+                    heard = ""
+                    status = R.string.jarvis_wake_test_matched
+                    stopTest()
                 }
             },
             onFailure = {
@@ -90,7 +81,13 @@ internal fun JarvisWakeTestButton() {
                     stopTest()
                 }
             },
-            onFallback = {}
+            onFallback = {},
+            onRejected = { text ->
+                if (testing) {
+                    heard = text.take(120)
+                    status = R.string.jarvis_wake_test_mismatch
+                }
+            }
         )
     }
 
@@ -123,7 +120,7 @@ internal fun JarvisWakeTestButton() {
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(stringResource(R.string.jarvis_wake_test_title), style = MaterialTheme.typography.titleSmall)
-        Text(stringResource(R.string.jarvis_wake_test_language, JarvisLanguage.recognitionTag()),
+        Text(stringResource(R.string.jarvis_wake_test_language, languageTag),
             style = MaterialTheme.typography.bodySmall)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("auto" to "Auto", "pt-BR" to "Português (Brasil)", "en-US" to "English").forEach { (tag, label) ->
@@ -131,9 +128,11 @@ internal fun JarvisWakeTestButton() {
                     onClick = { JarvisPreferences.sttLanguage.set(tag) }, label = { Text(label) })
             }
         }
-        Text(stringResource(R.string.jarvis_wake_test_instructions, spokenExample),
+        val example = config.example
+        Text(if (example == null) stringResource(R.string.jarvis_wake_test_configure)
+            else stringResource(R.string.jarvis_wake_test_instructions, example),
             style = MaterialTheme.typography.bodySmall)
-        OutlinedButton(onClick = {
+        OutlinedButton(enabled = testing || example != null, onClick = {
             if (testing) {
                 status = R.string.jarvis_wake_test_stopped
                 stopTest()

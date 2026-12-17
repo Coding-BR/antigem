@@ -1,35 +1,40 @@
 package ai.antigem.data.jarvis
 
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class JarvisLocalWakePolicyTest {
-    @Test fun selectsLocalDetectorOnlyForSupportedPhrases() {
-        assertTrue(JarvisLocalWakePolicy.supports("Ei Jarvis", "short"))
-        assertTrue(JarvisLocalWakePolicy.supports("hey jarvis", "phrase"))
-        assertFalse(JarvisLocalWakePolicy.supports("Olá assistente", "phrase"))
-        assertFalse(JarvisLocalWakePolicy.supports("hey jarvis", "push"))
+    private val policy = requireNotNull(JarvisLocalWakePolicy.forPhrases(setOf("ei jarvis", "jarvis")))
+
+    @Test fun selectsLocalDecoderOnlyWhenItSupportsEveryConfiguredPhrase() {
+        assertNotNull(JarvisLocalWakePolicy.forPhrases(setOf("jarvis")))
+        assertNull(JarvisLocalWakePolicy.forPhrases(setOf("jarvis", "olá nova")))
+        assertNull(JarvisLocalWakePolicy.forPhrases(emptySet()))
     }
 
-    @Test fun acceptsOnlyConfiguredWakeForms() {
-        assertEquals("Ei Jarvis", JarvisLocalWakePolicy.candidate("hey jarvis", "Ei Jarvis", "phrase"))
-        assertNull(JarvisLocalWakePolicy.candidate("jarvis", "hey jarvis", "phrase"))
-        assertEquals("jarvis", JarvisLocalWakePolicy.candidate("jarvis", "hey jarvis", "short"))
-        assertNull(JarvisLocalWakePolicy.candidate("[unk] jarvis", "hey jarvis", "short"))
-        assertNull(JarvisLocalWakePolicy.candidate("[unk]", "hey jarvis", "short"))
+    @Test fun rejectsShortSoundsAndWordsAroundTheWakeName() {
+        assertTrue(policy.acceptsCandidate("a jarvis", 0.99, 0.6))
+        assertFalse(policy.acceptsCandidate("jarvis", 0.99, 0.06))
+        assertFalse(policy.acceptsCandidate("jarvis", 0.50, 0.6))
+        assertFalse(policy.acceptsCandidate("[unk] jarvis", 0.99, 0.6))
+        assertFalse(policy.acceptsCandidate("jarvis [unk]", 0.99, 0.6))
+        assertFalse(policy.acceptsCandidate("hi jarvis", 0.99, 0.6))
     }
 
-    @Test fun requiresStablePartialAndResetsOnChanges() {
-        val stability = JarvisLocalWakePolicy.Stability(250)
-        assertFalse(stability.update("hey jarvis", 100))
-        assertFalse(stability.update("hey jarvis", 300))
-        assertTrue(stability.update("hey jarvis", 350))
-        assertFalse(stability.update(null, 400))
-        assertFalse(stability.update("hey jarvis", 500))
-        assertFalse(stability.update("jarvis", 800))
-        assertTrue(stability.update("jarvis", 1050))
+    @Test fun isolatedNameMustAlsoWinWithTheFullVocabulary() {
+        val name = JarvisLocalWakePolicy.Hypothesis("jarvis", 98.0)
+        assertTrue(policy.confirms("jarvis", name, null))
+        assertFalse(policy.confirms("jarvis", JarvisLocalWakePolicy.Hypothesis("xavi", 98.1), name))
+        assertFalse(policy.confirms("jarvis", JarvisLocalWakePolicy.Hypothesis("it is jarvis", 100.0), null))
+    }
+
+    @Test fun aGreetingAllowsACloselyScoredCompletePronunciation() {
+        val greeting = JarvisLocalWakePolicy.Hypothesis("hey jarvis", 98.0)
+        assertTrue(policy.confirms("a jarvis", greeting, null))
+        assertTrue(policy.confirms("a jarvis", JarvisLocalWakePolicy.Hypothesis("page out of his", 98.6), greeting))
+        assertFalse(policy.confirms("a jarvis", JarvisLocalWakePolicy.Hypothesis("he said jarvis", 101.0), greeting))
     }
 }

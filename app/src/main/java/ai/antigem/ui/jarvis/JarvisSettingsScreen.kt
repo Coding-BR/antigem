@@ -408,7 +408,7 @@ fun JarvisSettingsSectionPage(page: JarvisSettingsPage, cardBg: Color, cardBorde
                             "name" to L.jarvis.settings.theNameAlone
                         ), match) { P.wakeMatch.set(it) }
                         if (match == "short") JHint(context.getString(ai.antigem.R.string.jarvis_wake_short_hint))
-                        JHint(L.jarvis.settings.heyJarvisOpenMyProjectStarts)
+                        JHint(context.getString(ai.antigem.R.string.jarvis_wake_exact_hint))
                     }
                     JarvisWakeTestButton()
                     val hands by P.handsFree.state.collectAsState()
@@ -512,6 +512,7 @@ fun JarvisSettingsSectionPage(page: JarvisSettingsPage, cardBg: Color, cardBorde
                         JHint(L.jarvis.settings.aPhraseOnlyCountsAtThe)
                     }
                     val listenAfter by P.listenAfter.state.collectAsState()
+                    val hotword by P.hotword.state.collectAsState()
                     Text(
                         L.jarvis.settings.afterJarvisSpeaksListenForYour, fontSize = 13.sp, fontWeight = FontWeight.Medium,
                         modifier = Modifier.searchableSetting(
@@ -525,6 +526,9 @@ fun JarvisSettingsSectionPage(page: JarvisSettingsPage, cardBg: Color, cardBorde
                         "never" -> L.jarvis.settings.theMicrophoneOnlyOpensWhenYou
                         else -> L.jarvis.settings.jarvisDecidesAfterDoneWantMe
                     })
+                    if (hotword == "phrase" && listenAfter != "always") {
+                        JHint(context.getString(ai.antigem.R.string.jarvis_wake_followup_hint))
+                    }
                     if (listenAfter != "never") {
                         val follow by P.followUpSeconds.state.collectAsState()
                         SearchableSetting(

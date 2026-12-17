@@ -7,10 +7,7 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
-import org.json.JSONObject
 import org.vosk.Model
-import org.vosk.Recognizer
 import java.io.File
 import java.security.MessageDigest
 import java.util.UUID
@@ -26,19 +23,18 @@ internal class LocalJarvisWakeRecognizer(context: Context) {
     @Volatile private var record: AudioRecord? = null
 
     @SuppressLint("MissingPermission") // The controller and test screen check RECORD_AUDIO first.
-    fun start(phrase: String, mode: String, onMatch: (String) -> Unit, onFailure: (String) -> Unit) {
+    fun start(policy: JarvisLocalWakePolicy, onMatch: () -> Unit, onFailure: (String) -> Unit) {
         val id = generation.incrementAndGet()
         worker.execute {
             var audio: AudioRecord? = null
-            var decoder: Recognizer? = null
-            var match: String? = null
+            var decoder: JarvisLocalWakeDecoder? = null
+            var matched = false
             var failure: String? = null
             try {
                 if (generation.get() != id) return@execute
                 val model = getModel(app)
                 if (generation.get() != id) return@execute
-                decoder = Recognizer(model, RATE.toFloat(), JarvisLocalWakePolicy.grammar(mode))
-                decoder.setWords(true)
+                decoder = JarvisLocalWakeDecoder(model, policy)
                 val minimum = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
                 check(minimum > 0) { "Microphone buffer unavailable" }
                 audio = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE,
@@ -49,28 +45,16 @@ internal class LocalJarvisWakeRecognizer(context: Context) {
                 audio.startRecording()
                 check(audio.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "Microphone start failed" }
                 val samples = ShortArray(CHUNK)
-                val stability = JarvisLocalWakePolicy.Stability()
                 while (generation.get() == id) {
                     val count = audio.read(samples, 0, samples.size)
                     if (count <= 0) {
                         if (generation.get() == id) error("Microphone read failed ($count)")
                         break
                     }
-                    val final = decoder.acceptWaveForm(samples, count)
-                    val result = JSONObject(if (final) decoder.result else decoder.partialResult)
-                    val text = result.optString(if (final) "text" else "partial")
-                    val candidate = JarvisLocalWakePolicy.candidate(text, phrase, mode)
-                    val confident = if (final && candidate != null) {
-                        val words = result.optJSONArray("result")
-                        words != null && words.length() > 0 && (0 until words.length()).all {
-                            words.optJSONObject(it)?.optDouble("conf", 0.0)?.let { c -> c >= 0.75 } == true
-                        }
-                    } else false
-                    if (confident || (!final && stability.update(candidate, SystemClock.elapsedRealtime()))) {
-                        match = candidate
+                    if (decoder.accept(samples, count)) {
+                        matched = true
                         break
                     }
-                    if (final) stability.update(null, SystemClock.elapsedRealtime())
                 }
             } catch (e: Exception) {
                 failure = e.message ?: e.javaClass.simpleName
@@ -82,11 +66,10 @@ internal class LocalJarvisWakeRecognizer(context: Context) {
                 if (record === audio) record = null
                 runCatching { decoder?.close() }
             }
-            val found = match
             val problem = failure
             main.post {
                 if (generation.get() == id) {
-                    if (found != null) onMatch(found) else if (problem != null) onFailure(problem)
+                    if (matched) onMatch() else if (problem != null) onFailure(problem)
                 }
             }
         }
@@ -98,7 +81,7 @@ internal class LocalJarvisWakeRecognizer(context: Context) {
     }
 
     companion object {
-        private const val RATE = 16000
+        private const val RATE = JarvisLocalWakeDecoder.SAMPLE_RATE
         private const val CHUNK = 1600
         private const val MODEL = "vosk-model-small-en-us-0.15"
         private const val ASSET = "jarvis/$MODEL.zip"

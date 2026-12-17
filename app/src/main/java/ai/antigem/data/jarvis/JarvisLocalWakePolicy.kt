@@ -1,40 +1,39 @@
 package ai.antigem.data.jarvis
 
-/** Maps the English wake model's output to the user's configured phrase. */
-internal object JarvisLocalWakePolicy {
-    private val defaultPhrases = setOf("hey jarvis", "hi jarvis", "hei jarvis", "ei jarvis")
-    private val greetings = setOf("hey jarvis", "hi jarvis", "a jarvis")
+/** Acoustic spellings in the bundled English Vosk model for supported wake phrases. */
+internal class JarvisLocalWakePolicy private constructor(private val forms: Set<String>) {
+    val grammar: List<String> = forms.toList() + "[unk]"
 
-    fun supports(phrase: String, mode: String): Boolean =
-        phrase.trim().lowercase() in defaultPhrases && mode in setOf("phrase", "short", "name")
+    fun acceptsCandidate(text: String, nameConfidence: Double, nameSeconds: Double): Boolean =
+        text in forms && nameConfidence in 0.85..1.0 && nameSeconds in 0.25..1.6
 
-    fun candidate(text: String, phrase: String, mode: String): String? {
-        val normalized = text.trim().lowercase().replace(Regex("\\s+"), " ")
-        return when {
-            normalized in greetings -> phrase.trim()
-            normalized == "jarvis" && mode in setOf("short", "name") -> "jarvis"
-            else -> null
-        }
+    data class Hypothesis(val text: String, val score: Double)
+
+    /**
+     * Decode the same audio with the full vocabulary to catch sounds the small grammar forced into a wake phrase.
+     * The isolated name must be the best result. With a greeting, a nearly tied second result also accounts for
+     * accents whose greeting or name was split into other words by the English model.
+     */
+    fun confirms(candidate: String, best: Hypothesis, alternate: Hypothesis?): Boolean {
+        fun sameForm(text: String) = text in forms && (' ' in text) == (' ' in candidate)
+        if (sameForm(best.text)) return true
+        return ' ' in candidate && alternate != null && sameForm(alternate.text) &&
+            best.score - alternate.score in 0.0..1.5
     }
 
-    fun grammar(mode: String): String = if (mode in setOf("short", "name")) {
-        "[\"hey jarvis\",\"hi jarvis\",\"a jarvis\",\"jarvis\",\"[unk]\"]"
-    } else {
-        "[\"hey jarvis\",\"hi jarvis\",\"a jarvis\",\"[unk]\"]"
-    }
+    companion object {
+        private val portugueseGreeting = setOf("a jarvis", "hey jarvis", "he jarvis", "hei jarvis")
+        private val modelForms = mapOf(
+            "jarvis" to setOf("jarvis"),
+            "hey jarvis" to setOf("hey jarvis", "he jarvis"),
+            "hi jarvis" to setOf("hi jarvis"),
+            "ei jarvis" to portugueseGreeting,
+            "hei jarvis" to portugueseGreeting
+        )
 
-    /** Ignore transient partial hypotheses. A final result may use its word confidence instead. */
-    class Stability(private val durationMs: Long = 250) {
-        private var previous: String? = null
-        private var since = 0L
-
-        fun update(candidate: String?, now: Long): Boolean {
-            if (candidate == null || candidate != previous) {
-                previous = candidate
-                since = now
-                return false
-            }
-            return now - since >= durationMs
+        fun forPhrases(phrases: Set<String>): JarvisLocalWakePolicy? {
+            if (phrases.isEmpty() || phrases.any { it !in modelForms }) return null
+            return JarvisLocalWakePolicy(phrases.flatMap { modelForms.getValue(it) }.toSet())
         }
     }
 }

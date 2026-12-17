@@ -7,17 +7,21 @@
     <string name="jarvis_wake_local_unavailable">O reconhecimento de voz local não está disponível neste Android.</string>
     <string name="jarvis_wake_test_title">Teste de reconhecimento de voz</string>
     <string name="jarvis_wake_test_language">Idioma do reconhecimento: %1$s</string>
-    <string name="jarvis_wake_test_instructions">Inicie o teste e diga “%1$s”. O teste fica no aparelho e não envia mensagens ao chat.</string>
+    <string name="jarvis_wake_test_instructions">Inicie o teste, diga somente “%1$s” e faça uma pausa. O teste roda no aparelho.</string>
+    <string name="jarvis_wake_test_configure">Preencha a frase de ativação para iniciar o teste.</string>
     <string name="jarvis_wake_test_start">Testar reconhecimento de voz</string>
     <string name="jarvis_wake_test_stop">Parar teste</string>
     <string name="jarvis_wake_test_listening">Ouvindo por até 12 segundos.</string>
     <string name="jarvis_wake_test_matched">Frase de ativação reconhecida.</string>
-    <string name="jarvis_wake_test_mismatch">A fala foi reconhecida, mas não corresponde à frase de ativação.</string>
-    <string name="jarvis_wake_test_timeout">Nenhuma fala foi reconhecida. Confira o microfone e o idioma e tente novamente.</string>
+    <string name="jarvis_wake_test_mismatch">Tente dizer somente a frase de ativação configurada.</string>
+    <string name="jarvis_wake_test_timeout">O tempo do teste acabou. Confira o microfone e o idioma e tente novamente.</string>
     <string name="jarvis_wake_test_stopped">Teste interrompido.</string>
     <string name="jarvis_wake_test_permission">É necessária permissão para o microfone. Confira as configurações do Android se ela foi negada.</string>
     <string name="jarvis_wake_test_busy">Finalize a atividade de voz atual antes de iniciar o teste.</string>
     <string name="jarvis_wake_test_heard">Reconhecido como: %1$s</string>
     <string name="jarvis_wake_short_mode">Frase ou nome isolado</string>
     <string name="jarvis_wake_short_hint">Aceita a frase completa ou o nome falado sozinho. Faça uma breve pausa após o nome.</string>
+    <string name="jarvis_wake_exact_hint">Ative o modo mãos livres, diga apenas a frase configurada e faça uma pausa antes do comando.</string>
+    <string name="jarvis_wake_followup_hint">No modo mãos livres, diga a frase de ativação novamente antes de responder.</string>
+    <string name="jarvis_wake_before_reply">Diga “%1$s”, faça uma pausa e responda.</string>
 </resources>
