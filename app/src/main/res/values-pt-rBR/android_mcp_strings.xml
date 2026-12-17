@@ -1,0 +1,3 @@
+<resources>
+    <string name="android_mcp_chat_setup_failed">Não foi possível conectar a Automação Android neste perfil do Codex. Confira Configurações → Codex → Servidores MCP.</string>
+</resources>

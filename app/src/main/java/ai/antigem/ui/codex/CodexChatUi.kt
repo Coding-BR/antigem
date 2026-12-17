@@ -181,7 +181,7 @@ fun codexModeLabel(mode: String): String = when (mode) {
 fun codexModeDescription(mode: String): String = when (mode) {
     CodexPreferences.MODE_READ_ONLY -> L.codex.chatUi.readsTheProjectAsksBeforeChanging
     CodexPreferences.MODE_ASK -> L.codex.chatUi.editsFilesInTheProjectAsks
-    CodexPreferences.MODE_FULL -> L.codex.chatUi.noSandboxAndNoQuestionsCodex
+    CodexPreferences.MODE_FULL -> L.codex.chatUi.fullAccessWithMcpConfirmations
     else -> L.codex.chatUi.codexsDefaultEditsAndRunsCommands
 }
 

@@ -1776,7 +1776,7 @@
     "codex.chatUi.readOnly": "Read only",
     "codex.chatUi.fullAccess": "Full access",
     "codex.chatUi.readsTheProjectAsksBeforeChanging": "Reads the project. Asks before changing files or running anything that needs more.",
-    "codex.chatUi.noSandboxAndNoQuestionsCodex": "No sandbox and no questions: Codex can change anything and use the network.",
+    "codex.chatUi.fullAccessWithMcpConfirmations": "Codex can change files and use the network. MCP tools can still ask for confirmation.",
     "codex.chatUi.extraHigh": "Extra high",
     "codex.chatUi.implementPlan": "Implement plan",
     "codex.chatUi.planMode": "Plan mode",

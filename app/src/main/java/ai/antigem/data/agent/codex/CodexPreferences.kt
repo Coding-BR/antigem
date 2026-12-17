@@ -60,16 +60,24 @@ class CodexPreferences(context: Context) {
         const val MODE_ASK = "ask"
         /** Codex's default: edits and runs commands inside the project; asks before going outside it or online. */
         const val MODE_AUTO = "auto"
-        /** No sandbox and no questions. */
+        /** Full workspace access. MCP tools can still ask for confirmation. */
         const val MODE_FULL = "full"
 
         val MODES = listOf(MODE_READ_ONLY, MODE_ASK, MODE_AUTO, MODE_FULL)
 
-        /** `approvalPolicy` of a mode (thread/start, turn/start). */
-        fun approvalPolicy(mode: String): String = when (mode) {
-            MODE_ASK -> "untrusted"
-            MODE_FULL -> "never"
-            else -> "on-request"
+        /** Full access disables shell approval prompts while allowing MCP elicitations in the chat. */
+        fun approvalPolicyJson(mode: String): JsonElement = when (mode) {
+            MODE_ASK -> JsonPrimitive("untrusted")
+            MODE_FULL -> buildJsonObject {
+                put("granular", buildJsonObject {
+                    put("sandbox_approval", false)
+                    put("rules", false)
+                    put("mcp_elicitations", true)
+                    put("request_permissions", false)
+                    put("skill_approval", false)
+                })
+            }
+            else -> JsonPrimitive("on-request")
         }
 
         /** `sandbox` of a mode for thread/start. */
@@ -92,6 +100,5 @@ class CodexPreferences(context: Context) {
             }
         }
 
-        fun approvalPolicyJson(mode: String): JsonElement = JsonPrimitive(approvalPolicy(mode))
     }
 }

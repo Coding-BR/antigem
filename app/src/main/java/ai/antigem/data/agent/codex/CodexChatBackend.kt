@@ -2,6 +2,7 @@ package ai.antigem.data.agent.codex
 
 import android.app.Application
 import android.util.Log
+import ai.antigem.R
 import ai.antigem.data.agent.queue.QueueDelivery
 import ai.antigem.data.agent.AgentChatBackend
 import ai.antigem.data.agent.ChatSessionStore
@@ -15,6 +16,10 @@ import ai.antigem.data.agent.opencode.o
 import ai.antigem.data.agent.opencode.obj
 import ai.antigem.data.agent.opencode.str
 import ai.antigem.data.remote.McpDeviceId
+import ai.antigem.data.automation.AndroidAutomation
+import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.remote.AndroidLocalBridgeServer
+import ai.antigem.data.remote.LocalServerAuth
 import ai.antigem.data.remote.dto.AskQuestionResponseItemDto
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AiModel
@@ -39,6 +44,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -1013,7 +1020,8 @@ class CodexChatBackend(
         val conv = store.currentConversation.value ?: return
         if (conv.agent != AgentKind.CODEX) return
         // commands are read without the app's hidden notes (its global context goes in front of messages)
-        if (atts.isEmpty() && runCommand(conv, ai.antigem.data.remote.PromptExpansion.collapse(content).trim())) {
+        val visibleText = ai.antigem.data.remote.PromptExpansion.collapse(content).trim()
+        if (atts.isEmpty() && runCommand(conv, visibleText)) {
             delivery?.accepted()
             return
         }
@@ -1040,6 +1048,9 @@ class CodexChatBackend(
             if (busy && delivery != null) {
                 delivery.rejected()
                 return@launch
+            }
+            if (visibleText.takeWhile { !it.isWhitespace() }.equals("/automation", ignoreCase = true)) {
+                setupAndroidAutomationForChat()
             }
             val notes = mutableListOf<String>()
             val inputs = mutableListOf<JsonObject>()
@@ -1098,7 +1109,7 @@ class CodexChatBackend(
                 val r = client.rpc("thread/start", buildJsonObject {
                     workspacePath(updated)?.let { put("cwd", it) }
                     _selectedModelId.value.takeIf { it.isNotBlank() }?.let { put("model", it) }
-                    put("approvalPolicy", CodexPreferences.approvalPolicy(mode))
+                    put("approvalPolicy", CodexPreferences.approvalPolicyJson(mode))
                     put("sandbox", CodexPreferences.sandboxMode(mode))
                     put("serviceName", "AntiGem")
                     teamSetup?.let { put("developerInstructions", it.instructions); put("config", it.config) }
@@ -1133,7 +1144,7 @@ class CodexChatBackend(
                 _effort.value.takeIf { it.isNotBlank() }?.let { put("effort", it) }
                 // the model's thinking comes as a summary only when asked for: the chat shows it as the thinking block
                 put("summary", "detailed")
-                put("approvalPolicy", CodexPreferences.approvalPolicy(mode))
+                put("approvalPolicy", CodexPreferences.approvalPolicyJson(mode))
                 put("sandboxPolicy", CodexPreferences.sandboxPolicy(mode))
                 collaborationMode()?.let { put("collaborationMode", it) }
             })
@@ -1542,7 +1553,7 @@ class CodexChatBackend(
         val r = client.rpc("thread/start", buildJsonObject {
             workspacePath(conv)?.let { put("cwd", it) }
             _selectedModelId.value.takeIf { it.isNotBlank() }?.let { put("model", it) }
-            put("approvalPolicy", CodexPreferences.approvalPolicy(mode))
+            put("approvalPolicy", CodexPreferences.approvalPolicyJson(mode))
             put("sandbox", CodexPreferences.sandboxMode(mode))
             put("serviceName", "AntiGem")
             teamSetup?.let { put("developerInstructions", it.instructions); put("config", it.config) }
@@ -1618,6 +1629,33 @@ class CodexChatBackend(
     private suspend fun readMcpConfig(): JsonObject =
         client.rpc("config/read", buildJsonObject { put("includeLayers", false) }).getOrThrow()
             .obj().o("config").o("mcp_servers") ?: JsonObject(emptyMap())
+
+    /** The explicit /automation command can register the local preset in the active Codex profile. */
+    private suspend fun setupAndroidAutomationForChat() {
+        androidMcpSetup.withLock {
+            if (AuthPreferences.isRemoteEndpoint() || !AndroidAutomation.isServiceRunning()) return@withLock
+            val agentAddress = AuthPreferences.currentBridgeHttpUrl
+            val bridge = AndroidLocalBridgeServer
+            val name = bridge.ANDROID_AUTOMATION_MCP_NAME
+            val url = "http://127.0.0.1:${bridge.DEFAULT_PORT}/android"
+            if (bridge.instance.boundPort != bridge.DEFAULT_PORT) return@withLock
+            try {
+                val servers = readMcpConfig()
+                // Respect existing entries, including those the account holder has disabled or renamed.
+                if (name in servers || servers.values.any {
+                        val savedUrl = it.obj().str("url")
+                        savedUrl == url || savedUrl == url.replace("127.0.0.1", "localhost")
+                    }) return@withLock
+                if (AuthPreferences.currentBridgeHttpUrl != agentAddress || AuthPreferences.isRemoteEndpoint()) return@withLock
+                addRemoteMcp(name, url, mapOf(McpDeviceId.HEADER to LocalServerAuth.key(application))).getOrThrow()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Android MCP setup failed: ${e.javaClass.simpleName}")
+                _toasts.tryEmit(application.getString(R.string.android_mcp_chat_setup_failed))
+            }
+        }
+    }
 
     /** The MCP servers in Codex's config (`mcp_servers`), with their state. */
     suspend fun mcpList(): Result<List<McpServer>> = runCatching {
@@ -2138,6 +2176,7 @@ class CodexChatBackend(
         /** Messages of the open chat above which [trimToNewest] goes back to its newest turns. */
         private const val TRIM_MESSAGES = 80
         private const val TAG = "CodexBackend"
+        private val androidMcpSetup = Mutex()
         /** Live copies kept of chats replying while not on screen. */
         private const val MAX_SHADOWS = 12
 
