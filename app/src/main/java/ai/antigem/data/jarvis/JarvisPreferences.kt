@@ -161,7 +161,7 @@ object JarvisPreferences {
      */
     val sideTalk = pref("side_talk", "smart")
     /** Short tones when the microphone opens and closes. */
-    val earcons = pref("earcons", true)
+    val earcons = pref("earcons", false)
     /** You speak while Jarvis is still working: "queue" (wait), "interrupt" (stop it and send), "smart" (your interrupt phrases interrupt). */
     val busyBehavior = pref("busy_behavior", "smart")
     /** The headset / Bluetooth button talks (one press) and stops (two presses) while hands-free is on. */

@@ -286,6 +286,8 @@ dependencies {
   implementation(composeBom)
   androidTestImplementation(composeBom)
 
+  implementation("com.alphacephei:vosk-android:0.3.75")
+
   // Core Android dependencies
   implementation(libs.androidx.core.ktx)
   implementation(libs.androidx.lifecycle.runtime.ktx)

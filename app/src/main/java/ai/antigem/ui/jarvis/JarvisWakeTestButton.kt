@@ -23,7 +23,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import ai.antigem.R
-import ai.antigem.data.jarvis.AndroidWakeRecognizer
+import ai.antigem.data.jarvis.JarvisWakeRecognizer
 import ai.antigem.data.jarvis.JarvisController
 import ai.antigem.data.jarvis.JarvisLanguage
 import ai.antigem.data.jarvis.JarvisPreferences
@@ -36,7 +36,7 @@ internal fun JarvisWakeTestButton() {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val recognizer = remember(context.applicationContext) {
-        AndroidWakeRecognizer(context.applicationContext, allowSystemFallback = false) {
+        JarvisWakeRecognizer(context.applicationContext, allowSystemFallback = false) {
             JarvisLanguage.recognitionTag()
         }
     }

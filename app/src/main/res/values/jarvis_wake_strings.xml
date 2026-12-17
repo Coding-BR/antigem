@@ -3,7 +3,7 @@
     <string name="jarvis_wake_mic_missing">Microphone permission is missing.</string>
     <string name="jarvis_wake_language_missing">The on-device speech language %1$s is unavailable. Install its offline speech pack in Android settings.</string>
     <string name="jarvis_wake_error">Speech recognition failed (%1$s).</string>
-    <string name="jarvis_wake_system_fallback">Local recognition is unavailable. The Android speech service may use the network for wake phrases.</string>
+    <string name="jarvis_wake_system_fallback">Using Android speech recognition for this wake phrase. It may play sounds or use the network.</string>
     <string name="jarvis_wake_local_unavailable">On-device speech recognition is unavailable on this Android device.</string>
     <string name="jarvis_wake_test_title">Voice recognition test</string>
     <string name="jarvis_wake_test_language">Recognition language: %1$s</string>

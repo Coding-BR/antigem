@@ -218,7 +218,7 @@ object JarvisController {
     @Volatile private var pendingAsk: CompletableDeferred<String>? = null
     private val askMutex = Mutex()
     private val androidStt by lazy { AndroidSpeechTranscriber(app) { JarvisLanguage.recognitionTag() } }
-    private val wakeStt by lazy { AndroidWakeRecognizer(app) { JarvisLanguage.recognitionTag() } }
+    private val wakeStt by lazy { JarvisWakeRecognizer(app) { JarvisLanguage.recognitionTag() } }
     /** The chosen dictation failed: the device recognizer is used until the next start of the app. */
     @Volatile private var sttFallback = false
     @Volatile private var wakeRunning = false

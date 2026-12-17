@@ -3,7 +3,7 @@
     <string name="jarvis_wake_mic_missing">A permissão do microfone está ausente.</string>
     <string name="jarvis_wake_language_missing">O idioma %1$s não está disponível localmente. Instale o pacote de voz offline nas configurações do Android.</string>
     <string name="jarvis_wake_error">Falha no reconhecimento de voz (%1$s).</string>
-    <string name="jarvis_wake_system_fallback">O reconhecimento local está indisponível. O serviço de voz do Android pode usar a rede para a ativação.</string>
+    <string name="jarvis_wake_system_fallback">Esta frase está usando o reconhecimento do Android, que pode emitir sons ou usar a rede.</string>
     <string name="jarvis_wake_local_unavailable">O reconhecimento de voz local não está disponível neste Android.</string>
     <string name="jarvis_wake_test_title">Teste de reconhecimento de voz</string>
     <string name="jarvis_wake_test_language">Idioma do reconhecimento: %1$s</string>
